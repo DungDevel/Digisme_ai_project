@@ -29,12 +29,14 @@ async def ask(question: CopilotQuestion):
     }
     """
     if not settings.llm_api_key:
-        return {
-            "answer": f"(Mẫu) Câu hỏi nhận được: \" {question.question} \". "
-                      "Copilot cần cấu hình LLM_API_KEY để trả lời thật (Sprint 3).",
-            "data": [],
-            "chartType": None,
-            "function": None,
-            "engine": "mock",
-        }
+        if settings.ai_mock_enabled:
+            return {
+                "answer": f"(Mẫu) Câu hỏi nhận được: \" {question.question} \". "
+                          "Copilot cần cấu hình LLM_API_KEY để trả lời thật (Sprint 3).",
+                "data": [],
+                "chartType": None,
+                "function": None,
+                "engine": "mock",
+            }
+        raise HTTPException(503, "LLM chua duoc cau hinh")
     raise HTTPException(501, "Copilot engine sẽ được implement ở Sprint 3")

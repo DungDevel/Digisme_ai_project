@@ -53,7 +53,10 @@ services:
       POSTGRES_DSN: "postgresql://ai_reader:ai_reader_pass@postgres:5432/digism_pos"
       POS_API_BASE: "http://pos-api:8000"
       INTERNAL_TOKEN: "${AiService__InternalToken:?Thieu AiService__InternalToken trong .env}"
-      LLM_API_KEY: ""
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_BASE_URL: "${LLM_BASE_URL:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+      AI_MOCK_ENABLED: "${AI_MOCK_ENABLED:-false}"
     ports:
       - "127.0.0.1:8001:8001"
     depends_on:

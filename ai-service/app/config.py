@@ -6,12 +6,13 @@ class Settings(BaseSettings):
     postgres_dsn: str = "postgresql://ai_reader:ai_reader_pass@localhost:5432/digism_pos"
     pos_api_base: str = "http://localhost:8000"
     internal_token: str
-    llm_api_key: str = ""          # OpenAI key (Sprint 3 — OCR + Copilot)
-    llm_model: str = "gemini-3.7-flash"
+    llm_api_key: str = ""          # LLM API key (OpenAI or compatible provider)
+    llm_base_url: str = ""         # LLM Base URL (optional)
+    llm_model: str = ""            # LLM Model name
+    ai_mock_enabled: bool = False  # Enable mock responses when LLM is not configured
     ocr_engine: str = "llm-vision"  # llm-vision | tesseract
 
-    class Config:
-        env_file = ".env"
+    model_config = {"extra": "ignore"}
 
 
 settings = Settings()

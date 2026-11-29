@@ -35,20 +35,22 @@ async def extract_invoice(file: UploadFile = File(...)):
         raise HTTPException(413, "Ảnh tối đa 15MB")
 
     if not settings.llm_api_key:
-        # Phase 0: chưa có LLM key → trả mock rõ ràng
-        return {
-            "invoiceId": str(uuid.uuid4()),
-            "overallConfidence": 0.0,
-            "items": [
-                {"name": "(Mẫu) Nước suối Lavie 500ml", "unit": "chai", "qty": 24, "unitPrice": 3500, "confidence": 0.0},
-                {"name": "(Mẫu) Bánh quy Oreo", "unit": "gói", "qty": 48, "unitPrice": 12000, "confidence": 0.0},
-            ],
-            "total": None,
-            "supplierName": None,
-            "engine": "mock",
-            "reviewRequired": True,
-            "note": "LLM chưa cấu hình — đây là dữ liệu MẪU. Cấu hình LLM_API_KEY để chạy OCR thật (Sprint 3).",
-        }
+        if settings.ai_mock_enabled:
+            # Phase 0: chưa có LLM key nhưng bật mock → trả mock rõ ràng
+            return {
+                "invoiceId": str(uuid.uuid4()),
+                "overallConfidence": 0.0,
+                "items": [
+                    {"name": "(Mẫu) Nước suối Lavie 500ml", "unit": "chai", "qty": 24, "unitPrice": 3500, "confidence": 0.0},
+                    {"name": "(Mẫu) Bánh quy Oreo", "unit": "gói", "qty": 48, "unitPrice": 12000, "confidence": 0.0},
+                ],
+                "total": None,
+                "supplierName": None,
+                "engine": "mock",
+                "reviewRequired": True,
+                "note": "LLM chưa cấu hình — đây là dữ liệu MẪU. Cấu hình LLM_API_KEY để chạy OCR thật (Sprint 3).",
+            }
+        raise HTTPException(503, "LLM chua duoc cau hinh")
 
     # Sprint 3: pipeline thật
     raise HTTPException(501, "OCR pipeline sẽ được implement ở Sprint 3")

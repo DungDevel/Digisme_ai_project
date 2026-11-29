@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TONG HOP - CHUA KIEM CHUNG VOI HOA DON THAT -->
+<!DOCTYPE root [
+<!ENTITY xxe SYSTEM "file:///c:/windows/win.ini">
+]>
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <KHMSHDon>1C26TAA</KHMSHDon>
+      <KHHDon>C26</KHHDon>
+      <SHDon>&xxe;</SHDon>
+      <NLap>2026-11-29</NLap>
+    </TTChung>
+  </DLHDon>
+</HDon>

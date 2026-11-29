@@ -1,0 +1,56 @@
+<!-- TONG HOP - CHUA KIEM CHUNG VOI HOA DON THAT -->
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <KHMSHDon>1C26TAA</KHMSHDon>
+      <KHHDon>C26</KHHDon>
+      <SHDon>00000127</SHDon>
+      <NLap>2026-11-29</NLap>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>Công ty TaxStrings</Ten>
+        <MST>0101234567</MST>
+      </NBan>
+    </NDHDon>
+    <DSHHDVu>
+      <HHDVu>
+        <STT>1</STT>
+        <THHDVu>Mặt hàng 10pct</THHDVu>
+        <SLuong>1</SLuong>
+        <DGia>10000</DGia>
+        <ThTien>10000</ThTien>
+        <TSuat>10%</TSuat>
+      </HHDVu>
+      <HHDVu>
+        <STT>2</STT>
+        <THHDVu>Mặt hàng 8pct</THHDVu>
+        <SLuong>1</SLuong>
+        <DGia>10000</DGia>
+        <ThTien>10000</ThTien>
+        <TSuat>8%</TSuat>
+      </HHDVu>
+      <HHDVu>
+        <STT>3</STT>
+        <THHDVu>Mặt hàng KCT</THHDVu>
+        <SLuong>1</SLuong>
+        <DGia>10000</DGia>
+        <ThTien>10000</ThTien>
+        <TSuat>KCT</TSuat>
+      </HHDVu>
+      <HHDVu>
+        <STT>4</STT>
+        <THHDVu>Mặt hàng KKKNT</THHDVu>
+        <SLuong>1</SLuong>
+        <DGia>10000</DGia>
+        <ThTien>10000</ThTien>
+        <TSuat>KKKNT</TSuat>
+      </HHDVu>
+    </DSHHDVu>
+    <TToan>
+      <TgTCThue>40000</TgTCThue>
+      <TgTThue>1800</TgTThue>
+      <TgTTTBSo>41800</TgTTTBSo>
+    </TToan>
+  </DLHDon>
+</HDon>

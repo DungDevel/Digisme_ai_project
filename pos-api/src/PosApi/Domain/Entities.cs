@@ -441,7 +441,14 @@ public class SupplierInvoice
 {
     public int Id { get; set; }
     public string ImagePath { get; set; } = string.Empty;
-    /// JSON do FastAPI trả: {items:[{name, unit, qty, unitPrice, confidence}], overallConfidence}
+    public string? SellerTaxCode { get; set; }
+    public string? SellerName { get; set; }
+    public string? InvoiceSeries { get; set; }
+    public string? InvoiceNumber { get; set; }
+    public DateTime? InvoiceDate { get; set; }
+    public decimal? TotalAmount { get; set; }
+    public decimal? TotalTax { get; set; }
+    /// JSON do FastAPI trả hoặc XML parser: {items:[{name, unit, qty, unitPrice, total, taxRate, productId, suggestions}], overallConfidence}
     public string? OcrResultJson { get; set; }
     public decimal? OcrConfidence { get; set; }
     public SupplierInvoiceStatus Status { get; set; } = SupplierInvoiceStatus.PendingReview;

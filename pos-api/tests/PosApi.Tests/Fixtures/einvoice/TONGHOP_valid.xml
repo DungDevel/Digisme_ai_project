@@ -1,0 +1,47 @@
+<!-- TONG HOP - CHUA KIEM CHUNG VOI HOA DON THAT -->
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <KHMSHDon>1C26TAA</KHMSHDon>
+      <KHHDon>C26</KHHDon>
+      <SHDon>00000123</SHDon>
+      <NLap>2026-11-29</NLap>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>Công ty TNHH Thương mại Dịch vụ ABC</Ten>
+        <MST>0101-234567</MST>
+      </NBan>
+    </NDHDon>
+    <DSHHDVu>
+      <HHDVu>
+        <TChat>1</TChat>
+        <STT>1</STT>
+        <THHDVu>Nước suối Lavie 500ml</THHDVu>
+        <DVTinh>chai</DVTinh>
+        <SLuong>24</SLuong>
+        <DGia>3500</DGia>
+        <ThTien>84000</ThTien>
+        <TSuat>10%</TSuat>
+      </HHDVu>
+      <HHDVu>
+        <TChat>1</TChat>
+        <STT>2</STT>
+        <THHDVu>Bánh quy Oreo</THHDVu>
+        <DVTinh>gói</DVTinh>
+        <SLuong>10</SLuong>
+        <DGia>12000</DGia>
+        <ThTien>120000</ThTien>
+        <TSuat>8%</TSuat>
+      </HHDVu>
+    </DSHHDVu>
+    <TToan>
+      <TgTCThue>204000</TgTCThue>
+      <TgTThue>18000</TgTThue>
+      <TgTTTBSo>222000</TgTTTBSo>
+    </TToan>
+  </DLHDon>
+  <DSCKS>
+    <Signature>FakeSignatureContent</Signature>
+  </DSCKS>
+</HDon>

@@ -219,6 +219,17 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.CreatedAt);
         });
 
+        mb.Entity<SupplierInvoice>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.TotalAmount).HasPrecision(18, 2);
+            e.Property(x => x.TotalTax).HasPrecision(18, 2);
+            e.Property(x => x.OcrConfidence).HasPrecision(5, 4);
+            e.HasIndex(x => new { x.SellerTaxCode, x.InvoiceSeries, x.InvoiceNumber })
+                .IsUnique()
+                .HasFilter("\"SellerTaxCode\" IS NOT NULL AND \"InvoiceSeries\" IS NOT NULL AND \"InvoiceNumber\" IS NOT NULL");
+        });
+
         // ── Counter & PosDevice ──
         mb.Entity<BankTransaction>(e =>
         {

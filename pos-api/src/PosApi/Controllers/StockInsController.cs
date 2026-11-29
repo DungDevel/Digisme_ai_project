@@ -86,6 +86,52 @@ public class StockInsController : ControllerBase
         }
     }
 
+    [HttpPost("import-xml")]
+    [Authorize(Policy = "ManagerOnly")]
+    [Consumes("multipart/form-data")]
+    public async Task<IActionResult> ImportXml(IFormFile file)
+    {
+        var userIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
+        if (userIdClaim == null) return Unauthorized();
+        var userId = int.Parse(userIdClaim.Value);
+
+        if (file == null || file.Length == 0)
+            return BadRequest(new { error = "File XML không được để trống" });
+
+        if (file.Length > 5 * 1024 * 1024)
+            return BadRequest(new { error = "Dung lượng file tối đa 5MB" });
+
+        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (ext != ".xml")
+            return BadRequest(new { error = "Chỉ chấp nhận file định dạng .xml" });
+
+        try
+        {
+            var result = await _stockInService.ImportEInvoiceXmlAsync(userId, file);
+            return StatusCode(201, result);
+        }
+        catch (BusinessRuleException ex)
+        {
+            var msg = ex.Message;
+            if (msg.StartsWith("SUPPLIER_NOT_FOUND"))
+            {
+                var parts = msg.Split('|');
+                return UnprocessableEntity(new { error = "Không tìm thấy nhà cung cấp theo mã số thuế.", taxCode = parts.Length > 1 ? parts[1] : "", sellerName = parts.Length > 2 ? parts[2] : "" });
+            }
+            if (msg.StartsWith("INVOICE_DUPLICATE"))
+            {
+                var parts = msg.Split('|');
+                int.TryParse(parts.Length > 1 ? parts[1] : "0", out var existingId);
+                return Conflict(new { error = "Hóa đơn đã tồn tại trong hệ thống.", existingInvoiceId = existingId });
+            }
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new { error = $"Lỗi import XML: {ex.Message} | Inner: {ex.InnerException?.Message}" });
+        }
+    }
+
     [HttpPost("manual")]
     [Authorize(Policy = "ManagerOnly")]
     [ProducesResponseType(typeof(StockInResponse), StatusCodes.Status201Created)]

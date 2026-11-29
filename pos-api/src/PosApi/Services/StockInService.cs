@@ -1,4 +1,8 @@
 using System.Text.Json;
+using System.Text;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Xml;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using PosApi.Data;
@@ -23,6 +27,7 @@ public interface IStockInService
     Task DeleteStockInAsync(int userId, int id);
 
     Task<SupplierInvoice> UploadInvoiceAsync(int userId, IFormFile file);
+    Task<EInvoiceImportResponse> ImportEInvoiceXmlAsync(int userId, IFormFile file);
     Task<SupplierInvoice> GetInvoiceByIdAsync(int id);
     Task<SupplierInvoice> UpdateInvoiceItemsAsync(int id, List<StockInItemRequest> items);
     Task RejectInvoiceAsync(int id);
@@ -908,6 +913,152 @@ public class StockInService : IStockInService
         _db.StockIns.Remove(stockIn);
         PosLogService.Write(_db, "STOCK_IN_DELETED", userId, "stockin", stockIn.Code);
         await _db.SaveChangesAsync();
+    }
+
+    public static string NormalizeName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return string.Empty;
+        var normalized = name.Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder();
+        foreach (var c in normalized)
+        {
+            var uc = CharUnicodeInfo.GetUnicodeCategory(c);
+            if (uc != UnicodeCategory.NonSpacingMark)
+            {
+                sb.Append(c);
+            }
+        }
+        var cleaned = sb.ToString().Normalize(NormalizationForm.FormC).ToLowerInvariant();
+        cleaned = Regex.Replace(cleaned, @"[^\w\s]", " ");
+        cleaned = Regex.Replace(cleaned, @"\s+", " ").Trim();
+        return cleaned;
+    }
+
+    public async Task<EInvoiceImportResponse> ImportEInvoiceXmlAsync(int userId, IFormFile file)
+    {
+        if (file == null || file.Length == 0)
+            throw new BusinessRuleException("File XML không được để trống.");
+
+        ParsedEInvoice parsed;
+        try
+        {
+            using var stream = file.OpenReadStream();
+            parsed = EInvoiceParser.ParseXml(stream);
+        }
+        catch (XmlException ex)
+        {
+            throw new BusinessRuleException($"Lỗi cấu trúc XML: {ex.Message}");
+        }
+
+        if (string.IsNullOrWhiteSpace(parsed.SellerTaxCode))
+        {
+            throw new BusinessRuleException($"Hóa đơn thiếu Mã số thuế người bán (MST). Tên người bán: {parsed.SellerName ?? "Không rõ"}");
+        }
+
+        var normalizedTaxCode = Regex.Replace(parsed.SellerTaxCode, @"[^\d]", "");
+
+        // 1. Check supplier
+        var allSuppliers = await _db.Suppliers.Where(s => s.IsActive && s.TaxCode != null).ToListAsync();
+        var supplier = allSuppliers.FirstOrDefault(s => Regex.Replace(s.TaxCode!, @"[^\d]", "") == normalizedTaxCode);
+        if (supplier == null)
+        {
+            throw new BusinessRuleException($"SUPPLIER_NOT_FOUND|{parsed.SellerTaxCode}|{parsed.SellerName ?? ""}");
+        }
+
+        // 2. Check duplicate invoice
+        if (!string.IsNullOrEmpty(normalizedTaxCode) && !string.IsNullOrEmpty(parsed.InvoiceSeries) && !string.IsNullOrEmpty(parsed.InvoiceNumber))
+        {
+            var allInvoices = await _db.SupplierInvoices
+                .Where(i => i.SellerTaxCode != null && i.InvoiceSeries == parsed.InvoiceSeries && i.InvoiceNumber == parsed.InvoiceNumber)
+                .ToListAsync();
+            var existing = allInvoices.FirstOrDefault(i => Regex.Replace(i.SellerTaxCode!, @"[^\d]", "") == normalizedTaxCode);
+            if (existing != null)
+            {
+                throw new BusinessRuleException($"INVOICE_DUPLICATE|{existing.Id}");
+            }
+        }
+
+        // 3. Match products
+        var activeProducts = await _db.Products.Where(p => p.IsActive).Include(p => p.Units).ToListAsync();
+        var itemResponses = new List<EInvoiceItemResponse>();
+        bool reviewRequired = parsed.Warnings.Any();
+
+        foreach (var item in parsed.Items)
+        {
+            int? matchedProductId = null;
+            string? matchedProductName = null;
+            var suggestions = new List<ProductSuggestionResponse>();
+
+            if (item.IsNonGoods)
+            {
+                itemResponses.Add(new EInvoiceItemResponse(
+                    item.Name, item.Unit, item.Qty, item.UnitPrice, item.Total, item.TaxRate, item.IsNonGoods, null, null, new()
+                ));
+                continue;
+            }
+
+            var normItemName = NormalizeName(item.Name);
+            var exactMatch = activeProducts.FirstOrDefault(p => NormalizeName(p.Name) == normItemName);
+            if (exactMatch != null)
+            {
+                matchedProductId = exactMatch.Id;
+                matchedProductName = exactMatch.Name;
+            }
+            else
+            {
+                reviewRequired = true;
+                var words = normItemName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var scored = activeProducts.Select(p =>
+                {
+                    var normPName = NormalizeName(p.Name);
+                    int score = words.Count(w => normPName.Contains(w));
+                    return (Product: p, Score: score);
+                }).Where(x => x.Score > 0).OrderByDescending(x => x.Score).Take(3).ToList();
+
+                foreach (var s in scored)
+                {
+                    suggestions.Add(new ProductSuggestionResponse(s.Product.Id, s.Product.Name, s.Product.Barcode));
+                }
+            }
+
+            itemResponses.Add(new EInvoiceItemResponse(
+                item.Name, item.Unit, item.Qty, item.UnitPrice, item.Total, item.TaxRate, item.IsNonGoods, matchedProductId, matchedProductName, suggestions
+            ));
+        }
+
+        var supplierInvoice = new SupplierInvoice
+        {
+            ImagePath = "xml-import/" + file.FileName,
+            SellerTaxCode = parsed.SellerTaxCode,
+            SellerName = parsed.SellerName ?? supplier.Name,
+            InvoiceSeries = parsed.InvoiceSeries,
+            InvoiceNumber = parsed.InvoiceNumber,
+            InvoiceDate = parsed.InvoiceDate,
+            TotalAmount = parsed.TotalAmount,
+            TotalTax = parsed.TotalTax,
+            OcrResultJson = JsonSerializer.Serialize(new { items = parsed.Items, warnings = parsed.Warnings }, JsonOpts),
+            OcrConfidence = 1.0m,
+            Status = SupplierInvoiceStatus.PendingReview,
+            CreatedBy = userId,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _db.SupplierInvoices.Add(supplierInvoice);
+        await _db.SaveChangesAsync();
+
+        return new EInvoiceImportResponse(
+            supplierInvoice.Id,
+            supplierInvoice.SellerName,
+            supplierInvoice.SellerTaxCode,
+            supplierInvoice.InvoiceSeries,
+            supplierInvoice.InvoiceNumber,
+            supplierInvoice.InvoiceDate,
+            supplierInvoice.TotalAmount,
+            supplierInvoice.TotalTax,
+            reviewRequired,
+            itemResponses,
+            parsed.Warnings
+        );
     }
 
     public async Task<SupplierInvoice> UploadInvoiceAsync(int userId, IFormFile file)

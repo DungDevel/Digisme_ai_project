@@ -1,0 +1,34 @@
+<!-- TONG HOP - CHUA KIEM CHUNG VOI HOA DON THAT -->
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <KHMSHDon>1C26TAA</KHMSHDon>
+      <KHHDon>C26</KHHDon>
+      <SHDon>00000125</SHDon>
+      <NLap>2026-11-29</NLap>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>Công ty Không Có MST</Ten>
+        <!-- Missing MST -->
+      </NBan>
+    </NDHDon>
+    <DSHHDVu>
+      <HHDVu>
+        <TChat>1</TChat>
+        <STT>1</STT>
+        <THHDVu>Sản phẩm test</THHDVu>
+        <DVTinh>cái</DVTinh>
+        <SLuong>1</SLuong>
+        <DGia>1000</DGia>
+        <ThTien>1000</ThTien>
+        <TSuat>10%</TSuat>
+      </HHDVu>
+    </DSHHDVu>
+    <TToan>
+      <TgTCThue>1000</TgTCThue>
+      <TgTThue>100</TgTThue>
+      <TgTTTBSo>1100</TgTTTBSo>
+    </TToan>
+  </DLHDon>
+</HDon>

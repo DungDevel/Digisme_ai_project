@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
@@ -36,10 +36,12 @@ services:
       SePay__BaseUrl: "https://userapi.sepay.vn"
       SePay__ApiToken: "${SEPAY_API_TOKEN:-}"
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
+    volumes:
+      - pos_uploads:/app/wwwroot/uploads
     restart: unless-stopped
 
   ai-service:
@@ -53,7 +55,7 @@ services:
       INTERNAL_TOKEN: "${AiService__InternalToken:?Thieu AiService__InternalToken trong .env}"
       LLM_API_KEY: ""
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,3 +63,4 @@ services:
 
 volumes:
   pg_data:
+  pos_uploads:

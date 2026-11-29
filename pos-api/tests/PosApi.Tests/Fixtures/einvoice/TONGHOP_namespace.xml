@@ -1,0 +1,34 @@
+<!-- TONG HOP - CHUA KIEM CHUNG VOI HOA DON THAT -->
+<inv:HDon xmlns:inv="http://laphoadon.gdt.gov.vn/2014/invoiceresponse" xmlns:cbc="http://www.vnpt.vn/einvoice">
+  <inv:DLHDon>
+    <inv:TTChung>
+      <inv:KHMSHDon>1C26TAA</inv:KHMSHDon>
+      <inv:KHHDon>C26</inv:KHHDon>
+      <inv:SHDon>00000124</inv:SHDon>
+      <inv:NLap>2026-11-29</inv:NLap>
+    </inv:TTChung>
+    <inv:NDHDon>
+      <inv:NBan>
+        <inv:Ten>Công ty CP Nam Định</inv:Ten>
+        <inv:MST>0202111222</inv:MST>
+      </inv:NBan>
+    </inv:NDHDon>
+    <inv:DSHHDVu>
+      <inv:HHDVu>
+        <inv:TChat>1</inv:TChat>
+        <inv:STT>1</inv:STT>
+        <inv:THHDVu>Coca Cola 330ml</inv:THHDVu>
+        <inv:DVTinh>lon</inv:DVTinh>
+        <inv:SLuong>12</inv:SLuong>
+        <inv:DGia>10000</inv:DGia>
+        <inv:ThTien>120000</inv:ThTien>
+        <inv:TSuat>10%</inv:TSuat>
+      </inv:HHDVu>
+    </inv:DSHHDVu>
+    <inv:TToan>
+      <inv:TgTCThue>120000</inv:TgTCThue>
+      <inv:TgTThue>12000</inv:TgTThue>
+      <inv:TgTTTBSo>132000</inv:TgTTTBSo>
+    </inv:TToan>
+  </inv:DLHDon>
+</inv:HDon>

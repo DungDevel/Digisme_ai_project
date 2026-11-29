@@ -1,0 +1,32 @@
+<!-- TONG HOP - CHUA KIEM CHUNG VOI HOA DON THAT -->
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <KHMSHDon>1C26TAA</KHMSHDon>
+      <KHHDon>C26</KHHDon>
+      <SHDon>00000128</SHDon>
+      <NLap>2026-11-29</NLap>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>Công ty Amounts</Ten>
+        <MST>0101234567</MST>
+      </NBan>
+    </NDHDon>
+    <DSHHDVu>
+      <HHDVu>
+        <STT>1</STT>
+        <THHDVu>Mặt hàng thập phân</THHDVu>
+        <SLuong>1.5</SLuong>
+        <DGia>10000.50</DGia>
+        <ThTien>15000.75</ThTien>
+        <TSuat>10%</TSuat>
+      </HHDVu>
+    </DSHHDVu>
+    <TToan>
+      <TgTCThue>15000.75</TgTCThue>
+      <TgTThue>1500.08</TgTThue>
+      <TgTTTBSo>16500.83</TgTTTBSo>
+    </TToan>
+  </DLHDon>
+</HDon>

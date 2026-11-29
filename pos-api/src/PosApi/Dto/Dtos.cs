@@ -2,7 +2,34 @@ using PosApi.Domain;
 
 namespace PosApi.Dto;
 
-// ── Auth ──
+// ── Supplier Invoices / E-Invoice XML Import ──
+public record EInvoiceImportResponse(
+    int SupplierInvoiceId,
+    string? SupplierName,
+    string? SupplierTaxCode,
+    string? InvoiceSeries,
+    string? InvoiceNumber,
+    DateTime? InvoiceDate,
+    decimal? TotalAmount,
+    decimal? TotalTax,
+    bool ReviewRequired,
+    List<EInvoiceItemResponse> Items,
+    List<string> Warnings);
+
+public record EInvoiceItemResponse(
+    string Name,
+    string? Unit,
+    decimal Qty,
+    decimal UnitPrice,
+    decimal Total,
+    decimal TaxRate,
+    bool IsNonGoods,
+    int? ProductId,
+    string? ProductName,
+    List<ProductSuggestionResponse> Suggestions);
+
+public record ProductSuggestionResponse(int ProductId, string Name, string Barcode);
+
 public record RegisterRequest(string Username, string FullName, string Email, string Password);
 public record LoginRequest(string Username, string Password);
 public record ForgotPasswordRequest(string Email);

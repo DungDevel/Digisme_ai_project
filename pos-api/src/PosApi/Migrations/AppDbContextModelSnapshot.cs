@@ -1703,6 +1703,15 @@ namespace PosApi.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("InvoiceDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("InvoiceNumber")
+                        .HasColumnType("text");
+
+                    b.Property<string>("InvoiceSeries")
+                        .HasColumnType("text");
+
                     b.Property<decimal?>("OcrConfidence")
                         .HasPrecision(5, 4)
                         .HasColumnType("numeric(5,4)");
@@ -1710,13 +1719,31 @@ namespace PosApi.Migrations
                     b.Property<string>("OcrResultJson")
                         .HasColumnType("jsonb");
 
+                    b.Property<string>("SellerName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SellerTaxCode")
+                        .HasColumnType("text");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
                     b.Property<int?>("StockInId")
                         .HasColumnType("integer");
 
+                    b.Property<decimal?>("TotalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal?>("TotalTax")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("SellerTaxCode", "InvoiceSeries", "InvoiceNumber")
+                        .IsUnique()
+                        .HasFilter("\"SellerTaxCode\" IS NOT NULL AND \"InvoiceSeries\" IS NOT NULL AND \"InvoiceNumber\" IS NOT NULL");
 
                     b.ToTable("SupplierInvoices");
                 });

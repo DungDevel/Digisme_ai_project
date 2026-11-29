@@ -1,0 +1,54 @@
+<!-- TONG HOP - CHUA KIEM CHUNG VOI HOA DON THAT -->
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <KHMSHDon>1C26TAA</KHMSHDon>
+      <KHHDon>C26</KHHDon>
+      <SHDon>00000126</SHDon>
+      <NLap>2026-11-29</NLap>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>Công ty ABC</Ten>
+        <MST>0101234567</MST>
+      </NBan>
+    </NDHDon>
+    <DSHHDVu>
+      <HHDVu>
+        <TChat>1</TChat>
+        <STT>1</STT>
+        <THHDVu>Hàng hóa chính</THHDVu>
+        <DVTinh>cái</DVTinh>
+        <SLuong>1</SLuong>
+        <DGia>100000</DGia>
+        <ThTien>100000</ThTien>
+        <TSuat>10%</TSuat>
+      </HHDVu>
+      <HHDVu>
+        <TChat>2</TChat>
+        <STT>2</STT>
+        <THHDVu>Chiết khấu thương mại</THHDVu>
+        <DVTinh></DVTinh>
+        <SLuong>0</SLuong>
+        <DGia>0</DGia>
+        <ThTien>-10000</ThTien>
+        <TSuat>10%</TSuat>
+      </HHDVu>
+      <HHDVu>
+        <TChat>3</TChat>
+        <STT>3</STT>
+        <THHDVu>Ghi chú: Khuyến mại tặng kèm</THHDVu>
+        <DVTinh></DVTinh>
+        <SLuong>0</SLuong>
+        <DGia>0</DGia>
+        <ThTien>0</ThTien>
+        <TSuat>0%</TSuat>
+      </HHDVu>
+    </DSHHDVu>
+    <TToan>
+      <TgTCThue>90000</TgTCThue>
+      <TgTThue>9000</TgTThue>
+      <TgTTTBSo>99000</TgTTTBSo>
+    </TToan>
+  </DLHDon>
+</HDon>

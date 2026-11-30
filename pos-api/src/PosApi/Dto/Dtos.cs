@@ -3,6 +3,9 @@ using PosApi.Domain;
 namespace PosApi.Dto;
 
 // ── Supplier Invoices / E-Invoice XML Import ──
+public record InvoiceItemMapping(int LineIndex, int ProductId);
+public record CreateStockFromInvoiceRequest(List<InvoiceItemMapping>? ItemMappings, string? Note, decimal? PaidAmount, DateTime? DueDate, int? WarehouseId);
+
 public record EInvoiceImportResponse(
     int SupplierInvoiceId,
     string? SupplierName,
@@ -15,6 +18,7 @@ public record EInvoiceImportResponse(
     bool ReviewRequired,
     List<EInvoiceItemResponse> Items,
     List<string> Warnings);
+
 
 public record EInvoiceItemResponse(
     string Name,
@@ -228,7 +232,8 @@ public record StockInResponse(
     string? Note,
     int CreatedBy,
     DateTime CreatedAt,
-    List<StockInItemResponse> Items
+    List<StockInItemResponse> Items,
+    List<string>? Warnings = null
 );
 public record PagedStockInResponse(int Page, int PageSize, int Total, int TotalPages, List<StockInResponse> Items);
 

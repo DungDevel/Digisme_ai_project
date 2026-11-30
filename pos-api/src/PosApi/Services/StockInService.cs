@@ -28,6 +28,7 @@ public interface IStockInService
 
     Task<SupplierInvoice> UploadInvoiceAsync(int userId, IFormFile file);
     Task<EInvoiceImportResponse> ImportEInvoiceXmlAsync(int userId, IFormFile file);
+    Task<StockInResponse> CreateStockInFromSupplierInvoiceAsync(int userId, int invoiceId, CreateStockFromInvoiceRequest req);
     Task<SupplierInvoice> GetInvoiceByIdAsync(int id);
     Task<SupplierInvoice> UpdateInvoiceItemsAsync(int id, List<StockInItemRequest> items);
     Task RejectInvoiceAsync(int id);
@@ -157,7 +158,7 @@ public class StockInService : IStockInService
         var total = await query.CountAsync();
         var items = await query.OrderByDescending(s => s.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
 
-        var responses = items.Select(MapToStockInResponse).ToList();
+        var responses = items.Select(s => MapToStockInResponse(s)).ToList();
         var totalPages = (int)Math.Ceiling(total / (double)pageSize);
         if (totalPages < 1) totalPages = 1;
 
@@ -910,6 +911,16 @@ public class StockInService : IStockInService
         if (stockIn.Status != StockInStatus.Draft)
             throw new BusinessRuleException("Chỉ có thể xóa phiếu nhập kho khi ở trạng thái Draft");
 
+        if (stockIn.SupplierInvoiceId.HasValue)
+        {
+            var invoice = await _db.SupplierInvoices.FirstOrDefaultAsync(i => i.Id == stockIn.SupplierInvoiceId.Value);
+            if (invoice != null)
+            {
+                invoice.StockInId = null;
+                invoice.Status = SupplierInvoiceStatus.PendingReview;
+            }
+        }
+
         _db.StockIns.Remove(stockIn);
         PosLogService.Write(_db, "STOCK_IN_DELETED", userId, "stockin", stockIn.Code);
         await _db.SaveChangesAsync();
@@ -947,7 +958,8 @@ public class StockInService : IStockInService
         }
         catch (XmlException ex)
         {
-            throw new BusinessRuleException($"Lỗi cấu trúc XML: {ex.Message}");
+            _log.LogError(ex, "Lỗi parse XML bảo mật");
+            throw new BusinessRuleException("File XML không hợp lệ hoặc bị từ chối vì lý do bảo mật");
         }
 
         if (string.IsNullOrWhiteSpace(parsed.SellerTaxCode))
@@ -1135,10 +1147,191 @@ public class StockInService : IStockInService
         return invoice;
     }
 
+    public async Task<StockInResponse> CreateStockInFromSupplierInvoiceAsync(int userId, int invoiceId, CreateStockFromInvoiceRequest req)
+    {
+        var strategy = _db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync();
+
+            var invoice = await _db.SupplierInvoices.FirstOrDefaultAsync(i => i.Id == invoiceId);
+            if (invoice == null) throw new KeyNotFoundException($"Hóa đơn nhà cung cấp {invoiceId} không tồn tại");
+
+            if (invoice.StockInId.HasValue || await _db.StockIns.AnyAsync(s => s.SupplierInvoiceId == invoiceId))
+            {
+                var existingStockIn = await _db.StockIns.FirstOrDefaultAsync(s => s.SupplierInvoiceId == invoiceId);
+                throw new BusinessRuleException($"INVOICE_ALREADY_USED|{existingStockIn?.Id ?? invoice.StockInId}");
+            }
+
+            var normalizedTaxCode = invoice.SellerTaxCode != null ? Regex.Replace(invoice.SellerTaxCode, @"[^\d]", "") : string.Empty;
+            var suppliers = await _db.Suppliers.Where(s => s.IsActive && s.TaxCode != null).ToListAsync();
+            var supplier = suppliers.FirstOrDefault(s => Regex.Replace(s.TaxCode!, @"[^\d]", "") == normalizedTaxCode);
+            if (supplier == null)
+            {
+                throw new BusinessRuleException("SUPPLIER_NOT_FOUND");
+            }
+
+            ParsedEInvoiceData? data = null;
+            if (!string.IsNullOrEmpty(invoice.OcrResultJson))
+            {
+                try
+                {
+                    data = JsonSerializer.Deserialize<ParsedEInvoiceData>(invoice.OcrResultJson, JsonOpts);
+                }
+                catch { }
+            }
+
+            if (data?.Items == null || !data.Items.Any())
+            {
+                throw new BusinessRuleException("Hóa đơn không có danh sách dòng hàng hợp lệ để tạo phiếu nhập.");
+            }
+
+            var warehouseId = await ResolveWarehouseIdAsync(req.WarehouseId);
+            var itemRequests = new List<StockInItemRequest>();
+            var missingMappingIndices = new List<int>();
+
+            for (int i = 0; i < data.Items.Count; i++)
+            {
+                var srcItem = data.Items[i];
+                if (srcItem.IsNonGoods) continue;
+
+                int? chosenProductId = srcItem.ProductId;
+                var overrideMapping = req.ItemMappings?.FirstOrDefault(m => m.LineIndex == i);
+                if (overrideMapping != null && overrideMapping.ProductId > 0)
+                {
+                    chosenProductId = overrideMapping.ProductId;
+                }
+
+                if (!chosenProductId.HasValue || chosenProductId.Value <= 0)
+                {
+                    missingMappingIndices.Add(i);
+                    continue;
+                }
+
+                var product = await _db.Products.FirstOrDefaultAsync(p => p.Id == chosenProductId.Value && p.IsActive);
+                if (product == null)
+                {
+                    throw new BusinessRuleException($"Sản phẩm với ID {chosenProductId.Value} không tồn tại hoặc đã bị vô hiệu hóa.");
+                }
+
+                itemRequests.Add(new StockInItemRequest(product.Id, srcItem.Qty, srcItem.UnitPrice));
+            }
+
+            if (missingMappingIndices.Any())
+            {
+                throw new BusinessRuleException($"MISSING_PRODUCT_MAPPING|Thiếu ánh xạ sản phẩm cho các dòng hàng có chỉ số: {string.Join(", ", missingMappingIndices)}");
+            }
+
+            if (!itemRequests.Any())
+            {
+                throw new BusinessRuleException("Không có dòng hàng hóa nào để nhập kho.");
+            }
+
+            var stockIn = await CreateStockInDraftInternalAsync(
+                userId,
+                warehouseId,
+                supplier.Id,
+                supplier.Name,
+                req.Note ?? $"Nhập kho từ HĐĐT {invoice.InvoiceSeries} - {invoice.InvoiceNumber}",
+                invoiceId,
+                itemRequests,
+                req.PaidAmount ?? 0m,
+                req.DueDate
+            );
+
+            invoice.StockInId = stockIn.Id;
+            invoice.Status = SupplierInvoiceStatus.PendingReview;
+            await _db.SaveChangesAsync();
+
+            const decimal InvoiceTotalTolerance = 1000m;
+            var warnings = new List<string>();
+            if (invoice.TotalAmount.HasValue && Math.Abs(invoice.TotalAmount.Value - stockIn.Total) > InvoiceTotalTolerance)
+            {
+                warnings.Add($"Cảnh báo: Tổng tiền hóa đơn ({invoice.TotalAmount}) lệch so với tổng giá trị phiếu nhập ({stockIn.Total}) quá 1.000 VND.");
+            }
+
+            foreach (var ir in itemRequests)
+            {
+                var prod = await _db.Products.Include(p => p.Units).ThenInclude(u => u.Unit).FirstOrDefaultAsync(p => p.Id == ir.ProductId);
+                var srcItemData = data.Items.FirstOrDefault(di => di.ProductId == ir.ProductId || (di.Name != null && NormalizeName(di.Name) == NormalizeName(prod?.Name ?? "")));
+                if (srcItemData != null && !string.IsNullOrEmpty(srcItemData.Unit) && prod != null)
+                {
+                    var baseUnitName = prod.Units.FirstOrDefault(u => u.IsBase)?.Unit?.Name;
+                    if (!string.IsNullOrEmpty(baseUnitName) && !baseUnitName.Equals(srcItemData.Unit, StringComparison.OrdinalIgnoreCase))
+                    {
+                        warnings.Add($"Cảnh báo: Đơn vị tính '{srcItemData.Unit}' trên hóa đơn khác đơn vị cơ sở '{baseUnitName}' của sản phẩm '{prod.Name}'.");
+                    }
+                }
+            }
+
+            await tx.CommitAsync();
+            var fullStockIn = await _db.StockIns.Include(s => s.Warehouse).Include(s => s.Items).ThenInclude(i => i.Product).FirstAsync(s => s.Id == stockIn.Id);
+            return MapToStockInResponse(fullStockIn, warnings);
+        });
+    }
+
+    private async Task<StockIn> CreateStockInDraftInternalAsync(
+        int userId,
+        int warehouseId,
+        int? supplierId,
+        string? supplierName,
+        string? note,
+        int? invoiceId,
+        List<StockInItemRequest> items,
+        decimal paidAmount,
+        DateTime? dueDate)
+    {
+        var code = await NextStockInCodeAsync();
+        decimal total = 0m;
+        var stockInItems = new List<StockInItem>();
+
+        foreach (var req in items)
+        {
+            var product = await _db.Products.FindAsync(req.ProductId);
+            if (product == null) throw new KeyNotFoundException($"Sản phẩm {req.ProductId} không tồn tại");
+
+            decimal lineTotal = RoundMoney(req.Qty * req.UnitCost);
+            total += lineTotal;
+
+            stockInItems.Add(new StockInItem
+            {
+                ProductId = product.Id,
+                Qty = req.Qty,
+                UnitCost = req.UnitCost,
+                Total = lineTotal
+            });
+        }
+
+        var stockIn = new StockIn
+        {
+            Code = code,
+            WarehouseId = warehouseId,
+            SupplierId = supplierId,
+            SupplierName = supplierName,
+            SupplierInvoiceId = invoiceId,
+            Status = StockInStatus.Draft,
+            Total = total,
+            PaidAmount = paidAmount,
+            DueDate = dueDate,
+            Note = note,
+            CreatedBy = userId,
+            CreatedAt = DateTime.UtcNow,
+            Items = stockInItems
+        };
+
+        _db.StockIns.Add(stockIn);
+        await _db.SaveChangesAsync();
+        return stockIn;
+    }
+
     public async Task RejectInvoiceAsync(int id)
     {
         var invoice = await _db.SupplierInvoices.FirstOrDefaultAsync(i => i.Id == id);
         if (invoice == null) throw new KeyNotFoundException($"Hóa đơn {id} không tồn tại");
+        if (invoice.Status == SupplierInvoiceStatus.Confirmed)
+            throw new BusinessRuleException("Không thể từ chối hóa đơn đã được xác nhận.");
+        if (invoice.StockInId.HasValue || await _db.StockIns.AnyAsync(s => s.SupplierInvoiceId == id))
+            throw new BusinessRuleException("Hóa đơn đang được gắn với một phiếu nhập kho. Vui lòng hủy hoặc xóa phiếu nhập trước khi từ chối hóa đơn.");
         if (invoice.Status != SupplierInvoiceStatus.PendingReview)
             throw new BusinessRuleException("Chỉ có thể từ chối hóa đơn ở trạng thái Pending Review");
 
@@ -1146,7 +1339,7 @@ public class StockInService : IStockInService
         await _db.SaveChangesAsync();
     }
 
-    private static StockInResponse MapToStockInResponse(StockIn s) => new(
+    private static StockInResponse MapToStockInResponse(StockIn s, List<string>? warnings = null) => new(
         s.Id,
         s.Code,
         s.SupplierInvoiceId,
@@ -1171,6 +1364,27 @@ public class StockInService : IStockInService
             i.Qty,
             i.UnitCost,
             i.Total
-        )).ToList()
+        )).ToList(),
+        warnings
     );
+}
+
+public class ParsedEInvoiceData
+{
+    public List<ParsedEInvoiceItemData>? Items { get; set; }
+    public List<string>? Warnings { get; set; }
+}
+
+public class ParsedEInvoiceItemData
+{
+    public string Name { get; set; } = string.Empty;
+    public string? Unit { get; set; }
+    public decimal Qty { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal Total { get; set; }
+    public decimal TaxRate { get; set; }
+    public bool IsNonGoods { get; set; }
+    public int? ProductId { get; set; }
+    public string? ProductName { get; set; }
+    public List<ProductSuggestionResponse>? Suggestions { get; set; }
 }

@@ -15,10 +15,12 @@ namespace PosApi.Controllers;
 public class StockInsController : ControllerBase
 {
     private readonly IStockInService _stockInService;
+    private readonly ILogger<StockInsController> _logger;
 
-    public StockInsController(IStockInService stockInService)
+    public StockInsController(IStockInService stockInService, ILogger<StockInsController> logger)
     {
         _stockInService = stockInService;
+        _logger = logger;
     }
 
     [HttpGet]
@@ -128,7 +130,47 @@ public class StockInsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return StatusCode(500, new { error = $"Lỗi import XML: {ex.Message} | Inner: {ex.InnerException?.Message}" });
+            _logger.LogError(ex, "Lỗi import XML không mong muốn");
+            return StatusCode(500, new { error = "File XML không hợp lệ hoặc bị từ chối vì lý do bảo mật" });
+        }
+    }
+
+    [HttpPost("from-supplier-invoice/{id:int}")]
+    [Authorize(Policy = "ManagerOnly")]
+    [ProducesResponseType(typeof(StockInResponse), StatusCodes.Status201Created)]
+    public async Task<IActionResult> CreateFromSupplierInvoice(int id, [FromBody] CreateStockFromInvoiceRequest req)
+    {
+        var userIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
+        if (userIdClaim == null) return Unauthorized();
+        var userId = int.Parse(userIdClaim.Value);
+
+        try
+        {
+            var result = await _stockInService.CreateStockInFromSupplierInvoiceAsync(userId, id, req);
+            return StatusCode(201, result);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
+        catch (BusinessRuleException ex)
+        {
+            var msg = ex.Message;
+            if (msg.StartsWith("SUPPLIER_NOT_FOUND"))
+                return UnprocessableEntity(new { error = "Nhà cung cấp không còn tồn tại trong hệ thống." });
+            if (msg.StartsWith("INVOICE_ALREADY_USED"))
+            {
+                var parts = msg.Split('|');
+                int.TryParse(parts.Length > 1 ? parts[1] : "0", out var stockInId);
+                return Conflict(new { error = "Hóa đơn này đã được tạo phiếu nhập kho.", stockInId });
+            }
+            if (msg.StartsWith("MISSING_PRODUCT_MAPPING"))
+                return BadRequest(new { error = ex.Message });
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new { error = $"Lỗi tạo phiếu nhập từ hóa đơn: {ex.Message}" });
         }
     }
 

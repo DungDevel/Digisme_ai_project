@@ -28,6 +28,7 @@ var jwtCfg = builder.Configuration.GetSection("Jwt").Get<JwtOptions>()
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
 builder.Services.AddSingleton<ITicketService, TicketService>();
 builder.Services.AddScoped<IStockInService, StockInService>();
+builder.Services.AddScoped<ICrossSellService, CrossSellService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<DebtService>();
 builder.Services.AddScoped<ICartService, CartService>();

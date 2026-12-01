@@ -60,8 +60,11 @@ public class StockInsController : ControllerBase
     [HttpPost]
     [Authorize(Policy = "ManagerOnly")]
     [Consumes("multipart/form-data")]
+    [ProducesResponseType(StatusCodes.Status501NotImplemented)]
     public async Task<IActionResult> UploadInvoice(IFormFile file)
     {
+        return StatusCode(StatusCodes.Status501NotImplemented, new { error = "OCR ảnh chưa được hỗ trợ; dùng import-xml" });
+
         var userIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
         if (userIdClaim == null) return Unauthorized();
         var userId = int.Parse(userIdClaim.Value);

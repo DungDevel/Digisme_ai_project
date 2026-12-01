@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using PosApi.Domain;
 using PosApi.Services;
 
@@ -29,6 +30,13 @@ public static class DbInitializer
                 adminUser.IsOwner = true;
                 await db.SaveChangesAsync();
             }
+        }
+
+        // ── Dev Users (Development environment only) ──
+        var env = sp.GetService<IHostEnvironment>();
+        if (env != null && env.IsDevelopment())
+        {
+            await SeedDevUsersAsync(db, log);
         }
 
         // ── Units ──
@@ -151,6 +159,53 @@ public static class DbInitializer
             khach.Loyalty = new LoyaltyAccount { Points = 1250, Tier = "Gold", LifetimeSpend = 1_250_000 };
             db.Customers.Add(khach);
             await db.SaveChangesAsync();
+        }
+    }
+
+    public static async Task SeedDevUsersAsync(AppDbContext db, ILogger log)
+    {
+        var devUsers = new[]
+        {
+            new { Username = "admin", FullName = "Quản Lý", Email = "admin@digisme.local", Password = "admin123", Role = UserRole.Manager, IsOwner = true },
+            new { Username = "cau1", FullName = "Cẩm Tú", Email = "cau1@digisme.local", Password = "cau11234", Role = UserRole.Cashier, IsOwner = false },
+            new { Username = "accountant", FullName = "Kế Toán", Email = "accountant@digisme.local", Password = "accountant123", Role = UserRole.Accountant, IsOwner = false },
+            new { Username = "owner", FullName = "Chủ Cửa Hàng", Email = "owner@digisme.local", Password = "owner123", Role = UserRole.Manager, IsOwner = true }
+        };
+
+        bool addedAny = false;
+        foreach (var def in devUsers)
+        {
+            var existingByUsername = await db.Users.FirstOrDefaultAsync(u => u.Username == def.Username);
+            if (existingByUsername != null)
+            {
+                // KHÔNG ghi đè bất cứ thứ gì của user đã tồn tại
+                continue;
+            }
+
+            var emailTaken = await db.Users.AnyAsync(u => u.Email == def.Email);
+            if (emailTaken)
+            {
+                log.LogWarning("Skipping dev user {Username} because email {Email} is already taken by another user.", def.Username, def.Email);
+                continue;
+            }
+
+            db.Users.Add(new User
+            {
+                Username = def.Username,
+                FullName = def.FullName,
+                Email = def.Email,
+                PasswordHash = Hashing.Hash(def.Password),
+                Role = def.Role,
+                IsOwner = def.IsOwner,
+                IsActive = true
+            });
+            addedAny = true;
+        }
+
+        if (addedAny)
+        {
+            await db.SaveChangesAsync();
+            log.LogInformation("Seeded missing development users (admin, cau1, accountant, owner).");
         }
     }
 }

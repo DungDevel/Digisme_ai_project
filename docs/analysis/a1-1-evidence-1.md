@@ -31,7 +31,7 @@
 ---
 
 ## 4. Những gì CHƯA XÁC MINH (Unverified)
-1. **Tên biến Open-Meteo & Địa chỉ API thực tế:** Các tên biến (`temperature_2m_max`, `temperature_2m_min`, `precipitation_sum`, `wind_gusts_10m_max`) và endpoint `https://api.open-meteo.com/v1/forecast` dựa trên tài liệu công khai của Open-Meteo, chưa gọi thử nghiệm thực tế qua mạng internet công cộng ngoài môi trường local/mock.
+1. **Tên biến Open-Meteo & địa chỉ API thực tế:** ĐÃ XÁC MINH ngày 03/12/2026 bằng một lần gọi thật (xem mục 6). Các tên biến `temperature_2m_max`, `temperature_2m_min`, `precipitation_sum`, `wind_gusts_10m_max` khớp với phản hồi thật; endpoint `https://api.open-meteo.com/v1/forecast` và múi giờ `Asia/Ho_Chi_Minh` được chấp nhận.
 2. **Fixture JSON:** Cấu trúc JSON mẫu trong test provider là giả lập mô phỏng theo cấu trúc chuẩn, chưa qua chụp lại payload thật từ API production.
 
 ---
@@ -68,5 +68,33 @@ Chỉ ghi kết quả đã chạy thật.
 ### Chưa kiểm
 
 - Test CategoryFactor_ParsesSameUnderVietnameseCulture pass nhưng chưa có mutation chứng minh nó bắt được lỗi (ví dụ bỏ InvariantCulture).
-- Tên biến và phản hồi thật của Open-Meteo chưa được xác minh (các test dùng nhà cung cấp giả).
 - A1-2 (mô phỏng dữ liệu và LightGBM) chưa thực hiện; ghi là hướng phát triển.
+
+## 6. Cập nhật sau commit đầu (03/12/2026)
+
+### Đã xác minh Open-Meteo bằng một lần gọi thật
+
+- URL gọi: `https://api.open-meteo.com/v1/forecast?latitude=10.76&longitude=106.66&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_gusts_10m_max&timezone=Asia/Ho_Chi_Minh&forecast_days=3`
+- Phản hồi trả đủ 3 ngày (2026-12-03 đến 2026-12-05), bốn khóa daily khớp tên trong `OpenMeteoDaily`.
+- Đơn vị: nhiệt độ °C, lượng mưa mm, gió giật km/h. Ngưỡng bão trong `WeatherConditionEvaluator` và `appsettings.json` là 60 km/h và 30 mm, cùng đơn vị.
+- Phạm vi: chỉ một lần gọi, một tọa độ (TP.HCM), một thời điểm. Chưa kiểm hành vi khi API lỗi hoặc giới hạn tần suất ngoài các test dùng nhà cung cấp giả.
+
+### Lỗi culture khi dựng URL (đã sửa, PR #48)
+
+- Lỗi: tọa độ `double` nối thẳng vào URL; dưới culture vi-VN, `10.76` thành `10,76`. Mã nuốt lỗi và trả danh sách rỗng nên không có gợi ý mà không báo gì.
+- Sửa: dùng `ToString(CultureInfo.InvariantCulture)` cho latitude và longitude.
+- Test: `Url_UsesInvariantCulture_UnderVietnameseCulture`. Mutation bỏ `InvariantCulture` ở latitude làm test này fail; tệp nguồn khôi phục nguyên vẹn.
+- Mutation chỉ thử ở latitude; longitude dùng cùng cách sửa nhưng chưa được mutation riêng.
+- Tổng số test sau PR #48: 509, 0 fail.
+
+### Kiểm mutation A4 (CrossSellService)
+
+Chạy với bộ lọc `CrossSell` (31 test), mỗi lần đổi một chỗ:
+
+| Mutation | Nội dung | Test fail |
+|---|---|---|
+| iii-a | bỏ lọc trạng thái đơn (dòng 41) | GetCrossSell_NonCompletedOrder_DoesNotGenerateCoPurchase |
+| iii-b1 | bỏ lọc dòng đã hủy, co-purchase (dòng 47) | GetCrossSell_CancelledItemInCompletedOrder_DoesNotGenerateCoPurchase |
+| iii-b2 | bỏ lọc dòng đã hủy, fallback (dòng 99) | Fallback_CancelledItemOfCompletedOrder_IgnoredInSalesRanking |
+
+Chỉ ba dòng lọc này được kiểm; chưa thử các mutation khác (thứ tự sắp xếp, giới hạn limit).

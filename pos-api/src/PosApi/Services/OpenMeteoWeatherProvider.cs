@@ -23,7 +23,7 @@ public class OpenMeteoWeatherProvider : IWeatherProvider
     {
         try
         {
-            var url = $"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_gusts_10m_max&timezone=Asia/Ho_Chi_Minh&forecast_days={days}";
+            var url = $"https://api.open-meteo.com/v1/forecast?latitude={lat.ToString(System.Globalization.CultureInfo.InvariantCulture)}&longitude={lon.ToString(System.Globalization.CultureInfo.InvariantCulture)}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_gusts_10m_max&timezone=Asia/Ho_Chi_Minh&forecast_days={days}";
             var response = await _client.GetAsync(url, ct);
             if (!response.IsSuccessStatusCode)
             {

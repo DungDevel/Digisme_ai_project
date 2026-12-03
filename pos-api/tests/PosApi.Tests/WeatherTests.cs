@@ -138,6 +138,35 @@ public class WeatherConditionEvaluatorTests
 
 public class OpenMeteoWeatherProviderTests
 {
+    [Fact]
+    public async Task Url_UsesInvariantCulture_UnderVietnameseCulture()
+    {
+        string? captured = null;
+        var handler = new FakeHttpMessageHandler(req =>
+        {
+            captured = req.RequestUri!.ToString();
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+        });
+        var httpClient = new HttpClient(handler);
+        var factoryMock = new Moq.Mock<IHttpClientFactory>();
+        factoryMock.Setup(f => f.CreateClient("OpenMeteo")).Returns(httpClient);
+        var provider = new OpenMeteoWeatherProvider(factoryMock.Object, NullLogger<OpenMeteoWeatherProvider>.Instance);
+
+        var old = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("vi-VN");
+            await provider.GetDailyForecastAsync(10.76, 106.66, 3);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = old;
+        }
+
+        Assert.NotNull(captured);
+        Assert.Contains("latitude=10.76", captured);
+        Assert.Contains("longitude=106.66", captured);
+    }
     private class FakeHttpMessageHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _handler;

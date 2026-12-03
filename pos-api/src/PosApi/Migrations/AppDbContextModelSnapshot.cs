@@ -1531,11 +1531,28 @@ namespace PosApi.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime?>("LocationConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LocationSource")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
+
                     b.Property<int?>("MaxCounters")
                         .HasColumnType("integer");
 
                     b.Property<int?>("MaxPosDevices")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Province")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<decimal>("StockTakeAutoLimit")
                         .HasColumnType("numeric");
@@ -2128,6 +2145,55 @@ namespace PosApi.Migrations
                     b.HasIndex("WarehouseTransferId");
 
                     b.ToTable("WarehouseTransferItems");
+                });
+
+            modelBuilder.Entity("PosApi.Domain.WeatherDaily", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("FetchedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("GustMax")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<decimal>("PrecipSum")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<decimal>("TempMax")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("TempMin")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Date", "Kind", "Source")
+                        .IsUnique()
+                        .HasDatabaseName("ix_weather_dailies_unique");
+
+                    b.ToTable("WeatherDailies");
                 });
 
             modelBuilder.Entity("PosApi.Domain.BankTransaction", b =>

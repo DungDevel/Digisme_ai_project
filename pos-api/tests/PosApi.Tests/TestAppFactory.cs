@@ -46,5 +46,6 @@ public class TestAppFactory : WebApplicationFactory<Program>
     {
         builder.UseSetting("ConnectionStrings:PosDb",
             $"Host=localhost;Port=5432;Database={TestDbName};Username=pos_user;Password=pos_pass");
+        builder.UseSetting("Weather:Provider", "Mock");
     }
 }

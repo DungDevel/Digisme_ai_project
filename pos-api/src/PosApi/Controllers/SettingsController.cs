@@ -118,7 +118,93 @@ public class SettingsController : ControllerBase
 
         return Ok(new { message = "Cập nhật ngưỡng duyệt kiểm kê thành công", autoLimit = setting.StockTakeAutoLimit, managerLimit = setting.StockTakeManagerLimit });
     }
+
+    [HttpGet("location")]
+    [Authorize(Policy = "ManagerOnly")]
+    public async Task<IActionResult> GetStoreLocation()
+    {
+        var setting = await _db.StoreSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == 1);
+        return Ok(new
+        {
+            latitude = setting?.Latitude,
+            longitude = setting?.Longitude,
+            province = setting?.Province,
+            locationSource = setting?.LocationSource,
+            locationConfirmedAt = setting?.LocationConfirmedAt
+        });
+    }
+
+    [HttpPut("location")]
+    [Authorize(Policy = "ManagerOnly")]
+    public async Task<IActionResult> UpdateStoreLocation([FromBody] StoreLocationUpdateRequest req)
+    {
+        if (req == null)
+        {
+            return BadRequest(new { error = "Request body không được để trống" });
+        }
+
+        bool hasLat = req.Latitude.HasValue;
+        bool hasLon = req.Longitude.HasValue;
+        if (hasLat != hasLon)
+        {
+            return BadRequest(new { error = "Latitude và Longitude phải cùng có hoặc cùng không" });
+        }
+
+        if (hasLat && hasLon)
+        {
+            double lat = req.Latitude!.Value;
+            double lon = req.Longitude!.Value;
+            if (lat < 8.0 || lat > 24.0 || lon < 102.0 || lon > 110.0)
+            {
+                return BadRequest(new { error = "Tọa độ nằm ngoài khung Việt Nam (Latitude: 8..24, Longitude: 102..110)" });
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(req.LocationSource))
+        {
+            var validSources = new[] { "gps", "pin", "address", "manual" };
+            if (!validSources.Contains(req.LocationSource.Trim().ToLowerInvariant()))
+            {
+                return BadRequest(new { error = "LocationSource không hợp lệ (phải là gps, pin, address, manual)" });
+            }
+        }
+
+        var setting = await _db.StoreSettings.FirstOrDefaultAsync(s => s.Id == 1);
+        if (setting == null)
+        {
+            setting = new StoreSetting { Id = 1 };
+            _db.StoreSettings.Add(setting);
+        }
+
+        if (hasLat) setting.Latitude = req.Latitude;
+        if (hasLon) setting.Longitude = req.Longitude;
+        if (req.Province != null) setting.Province = req.Province.Trim();
+        if (req.LocationSource != null) setting.LocationSource = req.LocationSource.Trim().ToLowerInvariant();
+        setting.LocationConfirmedAt = DateTime.UtcNow;
+        setting.UpdatedAt = DateTime.UtcNow;
+
+        var userId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value);
+        PosLogService.Write(_db, "STORE_LOCATION_UPDATED", userId, "settings", "1");
+        await _db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            message = "Cập nhật vị trí cửa hàng thành công",
+            latitude = setting.Latitude,
+            longitude = setting.Longitude,
+            province = setting.Province,
+            locationSource = setting.LocationSource,
+            locationConfirmedAt = setting.LocationConfirmedAt
+        });
+    }
 }
+
+public record StoreLocationUpdateRequest(
+    double? Latitude,
+    double? Longitude,
+    string? Province,
+    string? LocationSource
+);
 
 public record StoreProfileUpdateRequest(
     string? StoreName,

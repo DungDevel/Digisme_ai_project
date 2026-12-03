@@ -75,6 +75,23 @@ builder.Services.AddHttpClient("SePay", client =>
     client.Timeout = TimeSpan.FromSeconds(10);
 });
 
+builder.Services.AddHttpClient("OpenMeteo", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(3);
+});
+
+builder.Services.AddScoped<IWeatherProvider>(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    string providerName = cfg["Weather:Provider"] ?? "OpenMeteo";
+    if (providerName.Equals("Mock", StringComparison.OrdinalIgnoreCase))
+    {
+        return ActivatorUtilities.CreateInstance<MockWeatherProvider>(sp);
+    }
+    return ActivatorUtilities.CreateInstance<OpenMeteoWeatherProvider>(sp);
+});
+builder.Services.AddScoped<IWeatherRestockService, WeatherRestockService>();
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(o =>
     {

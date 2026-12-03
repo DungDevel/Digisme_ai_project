@@ -23,13 +23,11 @@ public class SeedDevUsersTests
     [Fact]
     public async Task SeedDevUsers_EmptyDb_CreatesAllFourUsersWithCorrectRolesAndOwners()
     {
+        _fixture.ClearData();
         var (context, tx) = _fixture.CreateContextWithTransaction();
         using (context)
         using (tx)
         {
-            context.Users.RemoveRange(await context.Users.ToListAsync());
-            await context.SaveChangesAsync();
-
             var services = new ServiceCollection();
             services.AddSingleton<AppDbContext>(context);
             services.AddSingleton<IHostEnvironment>(new TestHostEnvironment { EnvironmentName = Environments.Development });
@@ -66,13 +64,11 @@ public class SeedDevUsersTests
     [Fact]
     public async Task SeedDevUsers_WithExistingOtherUser_AddsMissingDevUsersAndKeepsOtherUserUnchanged()
     {
+        _fixture.ClearData();
         var (context, tx) = _fixture.CreateContextWithTransaction();
         using (context)
         using (tx)
         {
-            context.Users.RemoveRange(await context.Users.ToListAsync());
-            await context.SaveChangesAsync();
-
             var otherUser = new User
             {
                 Username = "someone",
@@ -110,13 +106,11 @@ public class SeedDevUsersTests
     [Fact]
     public async Task SeedDevUsers_CalledTwice_KeepsUserCountPerUsernameEqualToOne()
     {
+        _fixture.ClearData();
         var (context, tx) = _fixture.CreateContextWithTransaction();
         using (context)
         using (tx)
         {
-            context.Users.RemoveRange(await context.Users.ToListAsync());
-            await context.SaveChangesAsync();
-
             var services = new ServiceCollection();
             services.AddSingleton<AppDbContext>(context);
             services.AddSingleton<IHostEnvironment>(new TestHostEnvironment { EnvironmentName = Environments.Development });
@@ -138,13 +132,11 @@ public class SeedDevUsersTests
     [Fact]
     public async Task SeedDevUsers_AccountantExistsWithDifferentRoleOrPassword_DoesNotOverwriteExistingValues()
     {
+        _fixture.ClearData();
         var (context, tx) = _fixture.CreateContextWithTransaction();
         using (context)
         using (tx)
         {
-            context.Users.RemoveRange(await context.Users.ToListAsync());
-            await context.SaveChangesAsync();
-
             string customHash = Hashing.Hash("customPass123");
             var existingAccountant = new User
             {
@@ -178,13 +170,11 @@ public class SeedDevUsersTests
     [Fact]
     public async Task SeedDevUsers_NonDevelopmentEnvironment_DoesNotCreateDevUsers()
     {
+        _fixture.ClearData();
         var (context, tx) = _fixture.CreateContextWithTransaction();
         using (context)
         using (tx)
         {
-            context.Users.RemoveRange(await context.Users.ToListAsync());
-            await context.SaveChangesAsync();
-
             var services = new ServiceCollection();
             services.AddSingleton<AppDbContext>(context);
             services.AddSingleton<IHostEnvironment>(new TestHostEnvironment { EnvironmentName = Environments.Production });
@@ -203,13 +193,11 @@ public class SeedDevUsersTests
     [Fact]
     public async Task SeedDevUsers_ValidPasswords_VerifyWithHashingHashMatch()
     {
+        _fixture.ClearData();
         var (context, tx) = _fixture.CreateContextWithTransaction();
         using (context)
         using (tx)
         {
-            context.Users.RemoveRange(await context.Users.ToListAsync());
-            await context.SaveChangesAsync();
-
             var services = new ServiceCollection();
             services.AddSingleton<AppDbContext>(context);
             services.AddSingleton<IHostEnvironment>(new TestHostEnvironment { EnvironmentName = Environments.Development });
@@ -230,13 +218,11 @@ public class SeedDevUsersTests
     [Fact]
     public async Task SeedDevUsers_EmailConflict_SkipsConflictingUserAndCreatesRemainingUsersWithoutException()
     {
+        _fixture.ClearData();
         var (context, tx) = _fixture.CreateContextWithTransaction();
         using (context)
         using (tx)
         {
-            context.Users.RemoveRange(await context.Users.ToListAsync());
-            await context.SaveChangesAsync();
-
             var conflictingUser = new User
             {
                 Username = "other_user_email",

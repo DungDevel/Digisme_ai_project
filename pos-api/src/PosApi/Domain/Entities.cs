@@ -552,7 +552,27 @@ public class StoreSetting
     public decimal StockTakeManagerLimit { get; set; } = 1000000m;
     public int? MaxCounters { get; set; }
     public int? MaxPosDevices { get; set; }
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public string? Province { get; set; }
+    public string? LocationSource { get; set; } // "gps", "pin", "address", "manual"
+    public DateTime? LocationConfirmedAt { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+// ─────────────────────────── Weather Daily ───────────────────────────
+
+public class WeatherDaily
+{
+    public int Id { get; set; }
+    public DateTime Date { get; set; }
+    public string Kind { get; set; } = "Forecast";
+    public decimal TempMax { get; set; }
+    public decimal TempMin { get; set; }
+    public decimal PrecipSum { get; set; }
+    public decimal GustMax { get; set; }
+    public string Source { get; set; } = "OpenMeteo";
+    public DateTime FetchedAt { get; set; } = DateTime.UtcNow;
 }
 
 // ─────────────────────────── Idempotency ───────────────────────────

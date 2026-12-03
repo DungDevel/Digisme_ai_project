@@ -55,6 +55,7 @@ public class AppDbContext : DbContext
     public DbSet<CashLedgerEntry> CashLedger => Set<CashLedgerEntry>();
     public DbSet<InventoryReconcileIssue> InventoryReconcileIssues => Set<InventoryReconcileIssue>();
     public DbSet<BankTransaction> BankTransactions => Set<BankTransaction>();
+    public DbSet<WeatherDaily> WeatherDailies => Set<WeatherDaily>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -405,6 +406,21 @@ public class AppDbContext : DbContext
             e.Property(x => x.VietQrAccountNo).HasMaxLength(32);
             e.Property(x => x.VietQrAccountName).HasMaxLength(128);
             e.Property(x => x.VatRatePercent).HasPrecision(5, 2);
+            e.Property(x => x.Province).HasMaxLength(100);
+            e.Property(x => x.LocationSource).HasMaxLength(32);
+        });
+
+        // ── Weather Daily ──
+        mb.Entity<WeatherDaily>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.Date, x.Kind, x.Source }).IsUnique().HasDatabaseName("ix_weather_dailies_unique");
+            e.Property(x => x.Kind).HasMaxLength(32);
+            e.Property(x => x.Source).HasMaxLength(32);
+            e.Property(x => x.TempMax).HasPrecision(18, 2);
+            e.Property(x => x.TempMin).HasPrecision(18, 2);
+            e.Property(x => x.PrecipSum).HasPrecision(18, 2);
+            e.Property(x => x.GustMax).HasPrecision(18, 2);
         });
 
         // ── Idempotency ──

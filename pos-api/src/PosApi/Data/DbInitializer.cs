@@ -73,6 +73,7 @@ public static class DbInitializer
         {
             var rng = new Random(20260828);
             var catIds = await db.Categories.Select(c => c.Id).ToListAsync();
+            var catByName = await db.Categories.ToDictionaryAsync(c => c.Name, c => c.Id);
             var unitLon = await db.Units.FirstAsync(u => u.Name == "lon");
             var unitLoc = await db.Units.FirstAsync(u => u.Name == "lốc");
             var unitThung = await db.Units.FirstAsync(u => u.Name == "thùng");
@@ -85,6 +86,31 @@ public static class DbInitializer
                 "Xà phòng Lifebuoy", "Nước rửa chén Sunlight", "Bao nilon 40x50", "Kem đánh răng P/S", "Chai nước 2L"
             };
 
+            // Danh mục theo ngữ nghĩa sản phẩm (không gán ngẫu nhiên)
+            var categoryOf = new Dictionary<string, string>
+            {
+                ["Coca-Cola 330ml"] = "Nước giải khát",
+                ["Pepsi 330ml"] = "Nước giải khát",
+                ["Nước suối Lavie 500ml"] = "Nước giải khát",
+                ["Nước mía 450ml"] = "Nước giải khát",
+                ["Red Bull 250ml"] = "Nước giải khát",
+                ["Chai nước 2L"] = "Nước giải khát",
+                ["Sữa tươi Vinamilk 1L"] = "Sữa & Đồ uống dinh dưỡng",
+                ["Sữa chua TH true"] = "Sữa & Đồ uống dinh dưỡng",
+                ["Bánh Kinh Đô Socola"] = "Bánh kẹo",
+                ["Bánh quy Oreo"] = "Bánh kẹo",
+                ["Socola Nutella"] = "Gói bánh ăn sáng",
+                ["Nước mắm Nam Ngư 500ml"] = "Gia vị",
+                ["Dầu ăn Neptune 1L"] = "Gia vị",
+                ["Muối hạt 250g"] = "Gia vị",
+                ["Đường cát 1kg"] = "Thực phẩm khô",
+                ["Bánh tráng rế 300g"] = "Thực phẩm khô",
+                ["Xà phòng Lifebuoy"] = "Hóa mỹ phẩm",
+                ["Nước rửa chén Sunlight"] = "Hóa mỹ phẩm",
+                ["Bao nilon 40x50"] = "Hóa mỹ phẩm",
+                ["Kem đánh răng P/S"] = "Hóa mỹ phẩm",
+            };
+
             var products = new List<Product>();
             var productUnits = new List<ProductUnit>();
             for (int i = 1; i <= 200; i++)
@@ -94,10 +120,11 @@ public static class DbInitializer
                 int cost = rng.Next(2000, 40000);
                 int retail = cost + cost * rng.Next(30, 80) / 100;
                 int stock = rng.Next(0, 150);
+                _ = rng.Next(catIds.Count); // giữ nguyên chuỗi số ngẫu nhiên của các trường khác
                 var p = new Product
                 {
                     Name = name,
-                    CategoryId = catIds[rng.Next(catIds.Count)],
+                    CategoryId = catByName[categoryOf[baseName]],
                     Barcode = i.ToString("D9"),          // 000000001 ... 000000200
                     CostPrice = cost,
                     RetailPrice = retail,

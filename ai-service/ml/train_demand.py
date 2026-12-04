@@ -13,6 +13,10 @@ DATA = "ai-service/ml/data/sales_sim.csv"
 OUT = Path("ai-service/ml/models")
 FEATS = ["cat", "dow", "month", "doy", "tet_delta", "tmax", "tmin", "precip", "gust",
          "lag7", "lag14", "roll7", "roll28"]
+import sys
+NO_WEATHER = "--no-weather" in sys.argv
+if NO_WEATHER:
+    FEATS = [f for f in FEATS if f not in ("tmax", "tmin", "precip", "gust")]
 
 
 def tet_delta(dates):
@@ -107,6 +111,9 @@ def main():
     imp = sorted(zip(FEATS, model.feature_importance("gain")), key=lambda x: -x[1])
     print("importance (gain):", ", ".join(f"{n}={v / sum(x[1] for x in imp):.2%}" for n, v in imp[:8]))
 
+    if NO_WEATHER:
+        print("(ablation --no-weather: khong luu mo hinh)")
+        return
     OUT.mkdir(parents=True, exist_ok=True)
     model.save_model(str(OUT / "a1_2_lgbm.txt"), num_iteration=model.best_iteration)
     (OUT / "a1_2_meta.json").write_text(json.dumps(

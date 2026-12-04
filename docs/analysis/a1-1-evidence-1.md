@@ -98,3 +98,39 @@ Chạy với bộ lọc `CrossSell` (31 test), mỗi lần đổi một chỗ:
 | iii-b2 | bỏ lọc dòng đã hủy, fallback (dòng 99) | Fallback_CancelledItemOfCompletedOrder_IgnoredInSalesRanking |
 
 Chỉ ba dòng lọc này được kiểm; chưa thử các mutation khác (thứ tự sắp xếp, giới hạn limit).
+
+## 7. Kiểm tra demo trên Swagger và Docker sạch (03/12 đến 04/12/2026)
+
+### Đã kiểm, có output
+
+- Docker sạch (`down -v` rồi `up -d --build`): API tự migrate và seed ("Database migrated & seeded"), không có exception khi khởi động. Gọi Open-Meteo từ container trả 200, URL dùng dấu chấm (`latitude=10.76&longitude=106.66`).
+- Endpoint `GET /api/v1/restock/weather-insights`:
+
+| Ca | Kỳ vọng | Kết quả |
+|---|---|---|
+| Không token | 401 | 401 |
+| `days=0` | 400 | 400, "Số ngày dự báo (days) phải từ 1 đến 7" |
+| `days=100` | 400 | 400, cùng thông báo |
+| Cashier (token role Cashier) | 403 | 403 |
+
+- Khi chưa đặt tọa độ, hệ thống không lỗi; sau khi đặt qua `PUT /api/v1/settings/location` thì `locationMissing: false`, `source: OpenMeteo`.
+- Ngưỡng đọc từ cấu hình: đặt `Weather__Thresholds__HotTempMax=33` thì điều kiện `Hot` kích hoạt. Với ngưỡng mặc định 35, dự báo thật ngày 05/12 (35°C) cũng kích hoạt `Hot` (so sánh `>=`).
+- Công thức `suggestedQty = max(0, ceil(needed - currentStock))` đã đối chiếu thủ công với 3 sản phẩm (Red Bull, Nước suối Lavie, Nước mía): API trả 8, 7, 6, khớp tính tay. Chỉ 3 điểm dữ liệu.
+
+### Lỗi seed danh mục (đã sửa, PR #50)
+
+- Lỗi: seed gán `CategoryId` ngẫu nhiên (`rng.Next`), nên Pepsi và Kem đánh răng cùng danh mục, Red Bull ở "Thực phẩm khô". Hệ số thời tiết gắn theo tên danh mục nên gợi ý trên dữ liệu seed sai nghiệp vụ.
+- Sửa: gán danh mục theo tên sản phẩm; giữ nguyên chuỗi số ngẫu nhiên của các trường khác (giá, tồn kho không đổi).
+- Test: `SeedProducts_AssignsSemanticCategories`. Mutation đổi Red Bull sang danh mục khác làm test fail; tệp nguồn khôi phục nguyên vẹn. Mutation chỉ thử với Red Bull; ba khẳng định còn lại (Pepsi, Kem đánh răng, Muối hạt) chưa có mutation riêng.
+- Tổng số test sau PR #50: 510, 0 fail.
+- Hạn chế: danh mục "Bia & Rượu" không có sản phẩm nào (danh sách 20 tên gốc không có bia, rượu), nên hệ số Hot 1.20 không áp cho sản phẩm nào.
+
+### Chưa kiểm hoặc hạn chế đã biết
+
+- Đơn demo được chèn bằng SQL (60 đơn `DEMO-`, đã xóa sau khi nạp), không có thanh toán và sổ kho. Chưa lưu response API sau khi nạp đơn, nên chưa đối chiếu công thức trên dữ liệu đó.
+- Database sau Docker sạch có 0 đơn, nên `recommendations` rỗng cho đến khi có đơn hoàn tất trong 28 ngày gần nhất.
+- Chỉ ngày đầu tiên của mỗi điều kiện được báo (`startDate`); chưa xác nhận đó là thiết kế.
+- Biên `days=1`, `days=7`, `days=8`, `days=-1` chưa thử.
+- Điều kiện Storm, Rain, ProlongedRain, Cold chưa thấy kích hoạt trên Swagger; chỉ có test bảo vệ.
+- Test hệ số `CategoryFactor_ParsesSameUnderVietnameseCulture` chưa kiểm bằng mutation.
+- Hệ số theo tên danh mục (không theo CategoryId) vẫn là rủi ro: đổi tên danh mục là mất hệ số.

@@ -63,6 +63,11 @@ dotnet test pos-api/tests/PosApi.Tests/PosApi.Tests.csproj
 └── README.md
 ```
 
+## 🔭 Hướng phát triển
+
+- **A1-2: mô phỏng dữ liệu và mô hình LightGBM cho dự báo nhu cầu.** Chưa có mã chạy được trong repo. Hiện tại gợi ý nhập hàng theo thời tiết (A1-1) dùng công thức theo hệ số cấu hình trong `appsettings.json`, không dùng mô hình học máy.
+- Hệ số thời tiết hiện gắn theo tên danh mục; nên chuyển sang `CategoryId` để đổi tên danh mục không làm mất hệ số.
+- Danh mục "Bia & Rượu" trong dữ liệu mẫu chưa có sản phẩm nào.
 ## ⚠️ Lưu ý phần cứng & thiết bị ngoại vi
 - **Máy quét mã vạch (Barcode Scanner):** Hoạt động ở chế độ bàn phím ảo (HID) hoặc Serial Port.
 - **QZ Tray:** Yêu cầu cài đặt QZ Tray khi in hóa đơn phần cứng qua máy in nhiệt (Thermal Printer).

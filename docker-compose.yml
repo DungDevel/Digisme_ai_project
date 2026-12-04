@@ -57,8 +57,11 @@ services:
       LLM_BASE_URL: "${LLM_BASE_URL:-}"
       LLM_MODEL: "${LLM_MODEL:-}"
       AI_MOCK_ENABLED: "${AI_MOCK_ENABLED:-false}"
+      MODEL_DIR: "/models"
     ports:
       - "127.0.0.1:8001:8001"
+    volumes:
+      - ./ai-service/ml/models:/models:ro
     depends_on:
       postgres:
         condition: service_healthy

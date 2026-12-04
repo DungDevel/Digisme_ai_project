@@ -6,7 +6,7 @@ Sprint 3:   OCR pipeline + Copilot engine + background jobs.
 """
 from fastapi import FastAPI
 
-from app.routers import health, invoices, copilot, jobs
+from app.routers import health, invoices, copilot, jobs, forecast
 
 app = FastAPI(
     title="DigiSME AI Service",
@@ -22,6 +22,7 @@ app.include_router(health.router)
 app.include_router(invoices.router, prefix="/api/v1/ai/invoices", tags=["OCR Invoice"])
 app.include_router(copilot.router, prefix="/api/v1/ai/copilot", tags=["AI Copilot"])
 app.include_router(jobs.router, prefix="/api/v1/ai/jobs", tags=["Internal Jobs"])
+app.include_router(forecast.router, prefix="/api/v1/ai/forecast", tags=["Demand Forecast"])
 
 if __name__ == "__main__":
     import uvicorn

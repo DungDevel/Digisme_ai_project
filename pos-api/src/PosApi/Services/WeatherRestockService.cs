@@ -47,17 +47,20 @@ public class WeatherRestockService : IWeatherRestockService
     private readonly IWeatherProvider _weatherProvider;
     private readonly IConfiguration _config;
     private readonly ILogger<WeatherRestockService> _logger;
+    private readonly IDemandForecastClient? _forecastClient;
 
     public WeatherRestockService(
         AppDbContext db,
         IWeatherProvider weatherProvider,
         IConfiguration config,
-        ILogger<WeatherRestockService> logger)
+        ILogger<WeatherRestockService> logger,
+        IDemandForecastClient? forecastClient = null)
     {
         _db = db;
         _weatherProvider = weatherProvider;
         _config = config;
         _logger = logger;
+        _forecastClient = forecastClient;
     }
 
     public async Task<WeatherInsightResponseDto> GetWeatherInsightsAsync(int days)
@@ -242,6 +245,51 @@ public class WeatherRestockService : IWeatherRestockService
 
         var activeConditionNames = activeConditions.Select(c => c.Condition).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+                // A1-2: du bao LightGBM (neu ai-service dung duoc); nguoc lai giu cong thuc he so A1-1
+        IReadOnlyDictionary<int, decimal>? mlTotals = null;
+        if (_forecastClient != null && days >= 1 && days <= 3)
+        {
+            try
+            {
+                var localToday = DateTime.UtcNow.AddHours(7).Date;
+                var wanted = forecasts.Where(f => f.Date.Date >= localToday).OrderBy(f => f.Date).Take(days).ToList();
+                bool contiguous = wanted.Count == days &&
+                                  wanted.Select((f, i) => f.Date.Date == localToday.AddDays(i)).All(ok => ok);
+                if (contiguous)
+                {
+                    var candidates = products.Where(p =>
+                        categoryFactorsMap.TryGetValue(p.Category?.Name ?? "Khác", out var cf) &&
+                        activeConditions.Any(c => cf.ContainsKey(c.Condition))).ToList();
+                    if (candidates.Count > 0)
+                    {
+                        var candidateIds = candidates.Select(p => p.Id).ToList();
+                        var fromUtc = localToday.AddDays(-35).AddHours(-7);
+                        var rows = await _db.OrderItems
+                            .Where(i => !i.Cancelled && candidateIds.Contains(i.ProductId) &&
+                                        (i.Order.Status == OrderStatus.Completed || i.Order.Status == OrderStatus.PartiallyReturned) &&
+                                        i.Order.CreatedAt >= fromUtc)
+                            .Select(i => new { i.ProductId, i.Order.CreatedAt, i.Qty })
+                            .ToListAsync();
+                        var byProduct = rows.GroupBy(r => r.ProductId).ToDictionary(
+                            g => g.Key,
+                            g => (IReadOnlyDictionary<DateTime, decimal>)g
+                                .GroupBy(r => r.CreatedAt.AddHours(7).Date)
+                                .ToDictionary(x => x.Key, x => x.Sum(r => r.Qty)));
+                        var empty = new Dictionary<DateTime, decimal>();
+                        var inputs = candidates.Select(p => new ProductDemandInput(
+                            p.Id, p.Category?.Name ?? "Khác",
+                            byProduct.TryGetValue(p.Id, out var s) ? s : empty)).ToList();
+                        mlTotals = await _forecastClient.ForecastTotalsAsync(wanted, inputs);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Du bao A1-2 loi, quay ve cong thuc he so");
+                mlTotals = null;
+            }
+        }
+
         var recommendations = new List<RestockRecommendationDto>();
         var groupedByCat = products.GroupBy(p => p.Category?.Name ?? "Khác");
 
@@ -274,7 +322,8 @@ public class WeatherRestockService : IWeatherRestockService
 
                 if (combinedFactor != 1.0m && matchedReasons.Count > 0)
                 {
-                    decimal needed = dailyAvg * days * combinedFactor;
+                    bool usedMl = mlTotals != null && mlTotals.ContainsKey(prod.Id);
+                    decimal needed = usedMl ? mlTotals![prod.Id] : dailyAvg * days * combinedFactor;
                     decimal suggested = Math.Max(0m, Math.Ceiling(needed - prod.CurrentStock));
 
                     catRecs.Add(new RestockRecommendationDto
@@ -283,7 +332,7 @@ public class WeatherRestockService : IWeatherRestockService
                         Name = prod.Name,
                         CategoryName = catName,
                         Coefficient = Math.Round(combinedFactor, 2),
-                        Reason = string.Join(", ", matchedReasons),
+                        Reason = string.Join(", ", matchedReasons) + (usedMl ? " | dự báo LightGBM (dữ liệu mô phỏng)" : ""),
                         SuggestedQty = suggested,
                         CurrentStock = prod.CurrentStock
                     });

@@ -70,6 +70,12 @@ builder.Services.AddHttpClient("AiServiceClient", client =>
     client.Timeout = TimeSpan.FromSeconds(2);
 });
 
+builder.Services.AddHttpClient("AiForecastClient", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(8);
+});
+builder.Services.AddScoped<IDemandForecastClient, DemandForecastClient>();
+
 builder.Services.AddHttpClient("SePay", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(10);

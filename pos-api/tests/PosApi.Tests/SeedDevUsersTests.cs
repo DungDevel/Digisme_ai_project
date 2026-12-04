@@ -10,6 +10,33 @@ namespace PosApi.Tests;
 
 public class SeedDevUsersTests
 {
+    [Fact]
+    public async Task SeedProducts_AssignsSemanticCategories()
+    {
+        _fixture.ClearData();
+        var (context, tx) = _fixture.CreateContextWithTransaction();
+        using (context)
+        using (tx)
+        {
+            var services = new ServiceCollection();
+            services.AddSingleton<AppDbContext>(context);
+            services.AddSingleton<IHostEnvironment>(new TestHostEnvironment { EnvironmentName = Environments.Development });
+            services.AddLogging();
+            var sp = services.BuildServiceProvider();
+
+            await DbInitializer.SeedAsync(sp);
+
+            var cats = await context.Categories.ToDictionaryAsync(c => c.Id, c => c.Name);
+            var products = await context.Products.ToListAsync();
+            Assert.Equal(200, products.Count);
+            string CatOf(string name) => cats[products.First(p => p.Name == name).CategoryId];
+
+            Assert.Equal("Nước giải khát", CatOf("Red Bull 250ml"));
+            Assert.Equal("Nước giải khát", CatOf("Pepsi 330ml"));
+            Assert.Equal("Hóa mỹ phẩm", CatOf("Kem đánh răng P/S"));
+            Assert.Equal("Gia vị", CatOf("Muối hạt 250g"));
+        }
+    }
     private readonly DatabaseFixture _fixture = new();
 
     private class TestHostEnvironment : IHostEnvironment

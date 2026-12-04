@@ -96,3 +96,5 @@ pos-api/src/PosApi/wwwroot/uploads/
 
 pos-api/src/PosApi/wwwroot/uploads/
 /anh-goc/
+ai-service/ml/data/
+ai-service/ml/models/

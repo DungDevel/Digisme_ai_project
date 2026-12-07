@@ -36,19 +36,33 @@ async def extract_invoice(file: UploadFile = File(...)):
 
     if not settings.llm_api_key:
         if settings.ai_mock_enabled:
-            # Phase 0: chưa có LLM key nhưng bật mock → trả mock rõ ràng
+            # Phase 0 / Mock: trả dữ liệu mẫu phục vụ dựng UI Frontend
             return {
                 "invoiceId": str(uuid.uuid4()),
-                "overallConfidence": 0.0,
+                "overallConfidence": 0.72,
                 "items": [
-                    {"name": "(Mẫu) Nước suối Lavie 500ml", "unit": "chai", "qty": 24, "unitPrice": 3500, "confidence": 0.0},
-                    {"name": "(Mẫu) Bánh quy Oreo", "unit": "gói", "qty": 48, "unitPrice": 12000, "confidence": 0.0},
+                    {
+                        "name": "(Mẫu) Nước suối Lavie 500ml",
+                        "unit": "chai",
+                        "qty": 24,
+                        "unitPrice": 3500,
+                        "lineTotal": 84000,
+                        "confidence": 0.95
+                    },
+                    {
+                        "name": "(Mẫu) Bánh quy Oreo",
+                        "unit": "gói",
+                        "qty": 48,
+                        "unitPrice": 12000,
+                        "lineTotal": 576000,
+                        "confidence": 0.45
+                    }
                 ],
-                "total": None,
-                "supplierName": None,
+                "total": 660000,
+                "supplierName": "(Mẫu) Công ty TNHH Phân Phối ABC",
                 "engine": "mock",
                 "reviewRequired": True,
-                "note": "LLM chưa cấu hình — đây là dữ liệu MẪU. Cấu hình LLM_API_KEY để chạy OCR thật (Sprint 3).",
+                "note": "Dữ liệu MẪU phục vụ dựng UI Frontend. Engine OCR tự huấn luyện sẽ thay thế khi cấu hình hoàn tất."
             }
         raise HTTPException(503, "LLM chua duoc cau hinh")
 

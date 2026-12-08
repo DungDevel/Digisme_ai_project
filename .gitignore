@@ -93,8 +93,7 @@ data/*
 
 pos-api/src/PosApi/wwwroot/uploads/
 /anh-goc/
-
-pos-api/src/PosApi/wwwroot/uploads/
-/anh-goc/
+/anh-hoa-don/
 ai-service/ml/data/
 ai-service/ml/models/
+ai-service/ocr/data/

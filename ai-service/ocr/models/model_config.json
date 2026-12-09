@@ -1,0 +1,13 @@
+{
+  "model_version": "crnn-v1-20261207",
+  "checkpoint": "best_crnn.pth",
+  "vocab_file": "vocab.txt",
+  "num_classes": 207,
+  "preprocess": {
+    "mode": "fixed",
+    "height": 32,
+    "width": 256,
+    "pad": "right"
+  },
+  "decoder": "ctc_greedy"
+}

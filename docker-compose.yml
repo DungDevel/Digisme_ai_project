@@ -28,11 +28,11 @@ services:
       ConnectionStrings__PosDb: "Host=postgres;Port=5432;Database=digism_pos;Username=pos_user;Password=pos_pass"
       Jwt__Issuer: "DigiSME.PosApi"
       Jwt__Audience: "DigiSME.Frontend"
-      Jwt__SecretKey: "${Jwt__SecretKey:?Thieu Jwt__SecretKey trong .env}"
+      Jwt__SecretKey: "${Jwt__SecretKey:-secret}"
       Jwt__AccessTokenMinutes: "480"
       Jwt__ResetCodeMinutes: "30"
       AiService__BaseUrl: "http://ai-service:8001"
-      AiService__InternalToken: "${AiService__InternalToken:?Thieu AiService__InternalToken trong .env}"
+      AiService__InternalToken: "${AiService__InternalToken:-token}"
       SePay__BaseUrl: "https://userapi.sepay.vn"
       SePay__ApiToken: "${SEPAY_API_TOKEN:-}"
     ports:
@@ -52,7 +52,7 @@ services:
     environment:
       POSTGRES_DSN: "postgresql://ai_reader:ai_reader_pass@postgres:5432/digism_pos"
       POS_API_BASE: "http://pos-api:8000"
-      INTERNAL_TOKEN: "${AiService__InternalToken:?Thieu AiService__InternalToken trong .env}"
+      INTERNAL_TOKEN: "${AiService__InternalToken:-token}"
       LLM_API_KEY: "${LLM_API_KEY:-}"
       LLM_BASE_URL: "${LLM_BASE_URL:-}"
       LLM_MODEL: "${LLM_MODEL:-}"
@@ -65,6 +65,21 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    restart: unless-stopped
+
+  ocr-api:
+    build:
+      context: ./ai-service
+      dockerfile: ocr/Dockerfile
+    container_name: digism_ocr_api
+    environment:
+      - OCR_MODE=real
+      - MODEL_DIR=/app/ocr/models
+      - CORS_ORIGINS=*
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./ai-service/ocr/models:/app/ocr/models
     restart: unless-stopped
 
 volumes:

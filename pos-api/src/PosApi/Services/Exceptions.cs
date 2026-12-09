@@ -14,6 +14,11 @@ public class ConflictException : Exception
     public ConflictException(string message) : base(message) { }
 }
 
+public class ForbiddenException : Exception
+{
+    public ForbiddenException(string message) : base(message) { }
+}
+
 /// <summary>Tồn kho không đủ — vẫn là 400 nhưng message rõ ràng.</summary>
 public class StockShortageException : BusinessRuleException
 {

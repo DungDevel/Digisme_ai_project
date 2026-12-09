@@ -256,6 +256,7 @@ public class StockInServiceTests
 
         var category = new Category { Name = "Cat Manual " + Guid.NewGuid() };
         context.Categories.Add(category);
+        context.Users.Add(new User { Id = 1, Username = "admin", Role = UserRole.Manager });
         await context.SaveChangesAsync();
 
         var product = new Product { Name = "Manual Prod", Barcode = "MP1", CategoryId = category.Id, CurrentStock = 20, IsActive = true };

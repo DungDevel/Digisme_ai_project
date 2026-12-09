@@ -58,7 +58,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     [Consumes("multipart/form-data")]
     [ProducesResponseType(StatusCodes.Status501NotImplemented)]
     public async Task<IActionResult> UploadInvoice(IFormFile file)
@@ -92,7 +92,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpPost("import-xml")]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     [Consumes("multipart/form-data")]
     public async Task<IActionResult> ImportXml(IFormFile file)
     {
@@ -139,7 +139,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpPost("from-supplier-invoice/{id:int}")]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     [ProducesResponseType(typeof(StockInResponse), StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateFromSupplierInvoice(int id, [FromBody] CreateStockFromInvoiceRequest req)
     {
@@ -178,7 +178,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpPost("manual")]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     [ProducesResponseType(typeof(StockInResponse), StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateManual([FromBody] StockInCreateRequest req)
     {
@@ -202,7 +202,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     [ProducesResponseType(typeof(StockInResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateDraft(int id, [FromBody] StockInUpdateRequest req)
     {
@@ -226,12 +226,16 @@ public class StockInsController : ControllerBase
     }
 
     [HttpPut("{id:int}/items")]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     public async Task<IActionResult> UpdateItems(int id, [FromBody] List<StockInItemRequest> items)
     {
+        var userIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
+        if (userIdClaim == null) return Unauthorized();
+        var userId = int.Parse(userIdClaim.Value);
+
         try
         {
-            var invoice = await _stockInService.UpdateInvoiceItemsAsync(id, items);
+            var invoice = await _stockInService.UpdateInvoiceItemsAsync(userId, id, items);
             return Ok(invoice);
         }
         catch (KeyNotFoundException ex)
@@ -315,7 +319,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     public async Task<IActionResult> DeleteOrReject(int id)
     {
         var userIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
@@ -332,7 +336,7 @@ public class StockInsController : ControllerBase
         {
             try
             {
-                await _stockInService.RejectInvoiceAsync(id);
+                await _stockInService.RejectInvoiceAsync(id, userId);
                 return Ok(new { message = "Đã từ chối hóa đơn thành công" });
             }
             catch (KeyNotFoundException ex)

@@ -35,6 +35,10 @@ public class GlobalExceptionHandler
         {
             await Write(ctx, StatusCodes.Status409Conflict, ex.Message);
         }
+        catch (ForbiddenException ex)
+        {
+            await Write(ctx, StatusCodes.Status403Forbidden, ex.Message);
+        }
         catch (InvalidOperationException ex)
         {
             await Write(ctx, StatusCodes.Status400BadRequest, ex.Message);

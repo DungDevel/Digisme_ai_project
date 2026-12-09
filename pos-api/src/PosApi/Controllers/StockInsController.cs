@@ -202,7 +202,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     [ProducesResponseType(typeof(StockInResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateDraft(int id, [FromBody] StockInUpdateRequest req)
     {
@@ -226,7 +226,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpPut("{id:int}/items")]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     public async Task<IActionResult> UpdateItems(int id, [FromBody] List<StockInItemRequest> items)
     {
         try
@@ -315,7 +315,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     public async Task<IActionResult> DeleteOrReject(int id)
     {
         var userIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);

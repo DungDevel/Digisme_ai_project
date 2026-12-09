@@ -257,6 +257,18 @@ public class StockInService : IStockInService
         return MapToStockInResponse(stockIn);
     }
 
+    private async Task ValidateAccountantOwnershipAndDraftAsync(int userId, StockIn stockIn)
+    {
+        var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+        if (user != null && user.Role == UserRole.Accountant)
+        {
+            if (stockIn.Status != StockInStatus.Draft)
+                throw new ForbiddenException("Accountant không có quyền thao tác trên phiếu nhập kho đã duyệt/không còn ở trạng thái Draft");
+            if (stockIn.CreatedBy != userId)
+                throw new ForbiddenException("Accountant chỉ được sửa/xóa phiếu nhập nháp do chính mình lập");
+        }
+    }
+
     public async Task<StockInResponse> UpdateStockInDraftAsync(int userId, int id, StockInUpdateRequest req)
     {
         var stockIn = await _db.StockIns
@@ -266,6 +278,8 @@ public class StockInService : IStockInService
             .FirstOrDefaultAsync(s => s.Id == id);
 
         if (stockIn == null) throw new KeyNotFoundException($"Phiếu nhập kho {id} không tồn tại");
+        await ValidateAccountantOwnershipAndDraftAsync(userId, stockIn);
+
         if (stockIn.Status != StockInStatus.Draft)
             throw new BusinessRuleException("Chỉ có thể sửa phiếu nhập kho khi ở trạng thái Draft");
 
@@ -908,6 +922,8 @@ public class StockInService : IStockInService
     {
         var stockIn = await _db.StockIns.Include(s => s.Items).FirstOrDefaultAsync(s => s.Id == id);
         if (stockIn == null) throw new KeyNotFoundException($"Phiếu nhập kho {id} không tồn tại");
+        await ValidateAccountantOwnershipAndDraftAsync(userId, stockIn);
+
         if (stockIn.Status != StockInStatus.Draft)
             throw new BusinessRuleException("Chỉ có thể xóa phiếu nhập kho khi ở trạng thái Draft");
 

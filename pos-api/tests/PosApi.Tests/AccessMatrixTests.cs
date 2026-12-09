@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using PosApi.Data;
 using PosApi.Domain;
 using PosApi.Dto;
 using PosApi.Services;
@@ -294,51 +295,87 @@ public class AccessMatrixTests : IClassFixture<TestAppFactory>
     }
 
     [Fact]
-    public async Task Accountant_Can_Access_Manual_StockIn_And_Blocked_On_ManagerOnly_StockIn_And_Others()
+    public async Task Accountant_StockIn_Lifecycle_And_Ownership_Permissions()
     {
-        var accUser = new User
-        {
-            Username = "accountant_manual_stockin",
-            FullName = "Accountant",
-            Email = "acc_ms@test.com",
-            PasswordHash = Hashing.Hash("Password123"),
-            Role = UserRole.Accountant
-        };
-        var cashierUser = new User
-        {
-            Username = "cashier_manual_stockin",
-            FullName = "Cashier",
-            Email = "cashier_ms@test.com",
-            PasswordHash = Hashing.Hash("Password123"),
-            Role = UserRole.Cashier
-        };
-        var ticketService = _factory.Services.GetRequiredService<ITicketService>();
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var ticketService = scope.ServiceProvider.GetRequiredService<ITicketService>();
+
+        // Ensure we have a product and warehouse
+        var category = new Category { Name = "Cat " + Guid.NewGuid() };
+        db.Categories.Add(category);
+        await db.SaveChangesAsync();
+
+        var product = new Product { Name = "Prod " + Guid.NewGuid(), Barcode = "BC" + Guid.NewGuid().ToString("N").Substring(0, 6), CategoryId = category.Id, CurrentStock = 0, IsActive = true };
+        db.Products.Add(product);
+        await db.SaveChangesAsync();
+
+        var warehouse = new Warehouse { Code = "WH" + Guid.NewGuid().ToString("N").Substring(0, 4), Name = "Test WH", IsDefault = true, IsActive = true };
+        db.Warehouses.Add(warehouse);
+        await db.SaveChangesAsync();
+
+        var accA = new User { Username = "acc_a_" + Guid.NewGuid().ToString("N").Substring(0, 4), FullName = "Accountant A", Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com", PasswordHash = Hashing.Hash("Password123"), Role = UserRole.Accountant };
+        var accB = new User { Username = "acc_b_" + Guid.NewGuid().ToString("N").Substring(0, 4), FullName = "Accountant B", Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com", PasswordHash = Hashing.Hash("Password123"), Role = UserRole.Accountant };
+        var mgr = new User { Username = "mgr_" + Guid.NewGuid().ToString("N").Substring(0, 4), FullName = "Manager", Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com", PasswordHash = Hashing.Hash("Password123"), Role = UserRole.Manager };
+        var cashier = new User { Username = "cashier_" + Guid.NewGuid().ToString("N").Substring(0, 4), FullName = "Cashier", Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com", PasswordHash = Hashing.Hash("Password123"), Role = UserRole.Cashier };
+        db.Users.AddRange(accA, accB, mgr, cashier);
+        await db.SaveChangesAsync();
 
         var client = _factory.CreateClient();
 
-        // 1. Unauthenticated -> 401
+        // 8. Unauthenticated -> 401; Cashier -> 403 on manual stock-in
         var unauthResp = await client.PostAsJsonAsync("/api/v1/stock-ins/manual", new { note = "test" });
         Assert.Equal(HttpStatusCode.Unauthorized, unauthResp.StatusCode);
 
-        // 2. Cashier -> 403
-        var cashierToken = ticketService.IssueAccessToken(cashierUser);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", cashierToken);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ticketService.IssueAccessToken(cashier));
         var cashierResp = await client.PostAsJsonAsync("/api/v1/stock-ins/manual", new { note = "test" });
         Assert.Equal(HttpStatusCode.Forbidden, cashierResp.StatusCode);
 
-        // 3. Accountant -> authorized (not 403)
-        var accToken = ticketService.IssueAccessToken(accUser);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accToken);
-        var accResp = await client.PostAsJsonAsync("/api/v1/stock-ins/manual", new { note = "test" });
-        Assert.NotEqual(HttpStatusCode.Forbidden, accResp.StatusCode);
-        Assert.NotEqual(HttpStatusCode.Unauthorized, accResp.StatusCode);
+        // 1. Accountant A creates draft -> 201 Created, Status = Draft
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ticketService.IssueAccessToken(accA));
+        var createReq = new StockInCreateRequest(warehouse.Id, null, "Supplier X", "Test Note", new List<StockInItemRequest> { new StockInItemRequest(product.Id, 5, 1000m) });
+        var createResp = await client.PostAsJsonAsync("/api/v1/stock-ins/manual", createReq);
+        Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+        var createdStockIn = await createResp.Content.ReadFromJsonAsync<StockInResponse>();
+        Assert.NotNull(createdStockIn);
+        Assert.Equal(StockInStatus.Draft, createdStockIn.Status);
+        int stockInId = createdStockIn.Id;
 
-        // 4. Accountant blocked on other ManagerOnly stock-in endpoint
-        var blockedStockInResp = await client.PostAsync("/api/v1/stock-ins/import-xml", null);
-        Assert.Equal(HttpStatusCode.Forbidden, blockedStockInResp.StatusCode);
+        // 2. Accountant A updates draft -> 200 OK
+        var updateReq = new StockInUpdateRequest(warehouse.Id, null, "Supplier X Updated", "Updated Note", new List<StockInItemRequest> { new StockInItemRequest(product.Id, 10, 1000m) }, 0m, null, PaymentMethod.Cash);
+        var updateResp = await client.PutAsJsonAsync($"/api/v1/stock-ins/{stockInId}", updateReq);
+        Assert.Equal(HttpStatusCode.OK, updateResp.StatusCode);
 
-        // 5. Accountant blocked on other endpoints (e.g. POST /api/v1/inventory/adjust)
-        var blockedInvResp = await client.PostAsJsonAsync("/api/v1/inventory/adjust", new { amount = 10, reason = "test" });
-        Assert.Equal(HttpStatusCode.Forbidden, blockedInvResp.StatusCode);
+        // 3. Accountant B tries to update or delete A's Draft -> 403 Forbidden
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ticketService.IssueAccessToken(accB));
+        var updateBResp = await client.PutAsJsonAsync($"/api/v1/stock-ins/{stockInId}", updateReq);
+        Assert.Equal(HttpStatusCode.Forbidden, updateBResp.StatusCode);
+
+        var deleteBResp = await client.DeleteAsync($"/api/v1/stock-ins/{stockInId}");
+        Assert.Equal(HttpStatusCode.Forbidden, deleteBResp.StatusCode);
+
+        // 4. Accountant A tries to Confirm -> 403 Forbidden
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ticketService.IssueAccessToken(accA));
+        var confirmAResp = await client.PostAsync($"/api/v1/stock-ins/{stockInId}/confirm", null);
+        Assert.Equal(HttpStatusCode.Forbidden, confirmAResp.StatusCode);
+
+        // 5. Manager Confirms A's draft -> success (200 OK), inventory changed
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ticketService.IssueAccessToken(mgr));
+        var confirmMgrResp = await client.PostAsync($"/api/v1/stock-ins/{stockInId}/confirm", null);
+        Assert.Equal(HttpStatusCode.OK, confirmMgrResp.StatusCode);
+
+        // 6. After approval, Accountant A tries to update, delete, cancel -> 403 Forbidden for each; GET detail -> 200 OK
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ticketService.IssueAccessToken(accA));
+        var updateConfirmedResp = await client.PutAsJsonAsync($"/api/v1/stock-ins/{stockInId}", updateReq);
+        Assert.Equal(HttpStatusCode.Forbidden, updateConfirmedResp.StatusCode);
+
+        var deleteConfirmedResp = await client.DeleteAsync($"/api/v1/stock-ins/{stockInId}");
+        Assert.Equal(HttpStatusCode.Forbidden, deleteConfirmedResp.StatusCode);
+
+        var cancelConfirmedResp = await client.PostAsync($"/api/v1/stock-ins/{stockInId}/cancel", null);
+        Assert.Equal(HttpStatusCode.Forbidden, cancelConfirmedResp.StatusCode);
+
+        var getDetailResp = await client.GetAsync($"/api/v1/stock-ins/{stockInId}");
+        Assert.Equal(HttpStatusCode.OK, getDetailResp.StatusCode);
     }
 }

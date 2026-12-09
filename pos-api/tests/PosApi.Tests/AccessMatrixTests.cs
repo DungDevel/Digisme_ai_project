@@ -292,4 +292,53 @@ public class AccessMatrixTests : IClassFixture<TestAppFactory>
         var bankResp = await client.PostAsJsonAsync("/api/v1/bank-transactions/1/match", new { orderId = 1, note = "test" });
         Assert.Equal(HttpStatusCode.Forbidden, bankResp.StatusCode);
     }
+
+    [Fact]
+    public async Task Accountant_Can_Access_Manual_StockIn_And_Blocked_On_ManagerOnly_StockIn_And_Others()
+    {
+        var accUser = new User
+        {
+            Username = "accountant_manual_stockin",
+            FullName = "Accountant",
+            Email = "acc_ms@test.com",
+            PasswordHash = Hashing.Hash("Password123"),
+            Role = UserRole.Accountant
+        };
+        var cashierUser = new User
+        {
+            Username = "cashier_manual_stockin",
+            FullName = "Cashier",
+            Email = "cashier_ms@test.com",
+            PasswordHash = Hashing.Hash("Password123"),
+            Role = UserRole.Cashier
+        };
+        var ticketService = _factory.Services.GetRequiredService<ITicketService>();
+
+        var client = _factory.CreateClient();
+
+        // 1. Unauthenticated -> 401
+        var unauthResp = await client.PostAsJsonAsync("/api/v1/stock-ins/manual", new { note = "test" });
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthResp.StatusCode);
+
+        // 2. Cashier -> 403
+        var cashierToken = ticketService.IssueAccessToken(cashierUser);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", cashierToken);
+        var cashierResp = await client.PostAsJsonAsync("/api/v1/stock-ins/manual", new { note = "test" });
+        Assert.Equal(HttpStatusCode.Forbidden, cashierResp.StatusCode);
+
+        // 3. Accountant -> authorized (not 403)
+        var accToken = ticketService.IssueAccessToken(accUser);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accToken);
+        var accResp = await client.PostAsJsonAsync("/api/v1/stock-ins/manual", new { note = "test" });
+        Assert.NotEqual(HttpStatusCode.Forbidden, accResp.StatusCode);
+        Assert.NotEqual(HttpStatusCode.Unauthorized, accResp.StatusCode);
+
+        // 4. Accountant blocked on other ManagerOnly stock-in endpoint
+        var blockedStockInResp = await client.PostAsync("/api/v1/stock-ins/import-xml", null);
+        Assert.Equal(HttpStatusCode.Forbidden, blockedStockInResp.StatusCode);
+
+        // 5. Accountant blocked on other endpoints (e.g. POST /api/v1/inventory/adjust)
+        var blockedInvResp = await client.PostAsJsonAsync("/api/v1/inventory/adjust", new { amount = 10, reason = "test" });
+        Assert.Equal(HttpStatusCode.Forbidden, blockedInvResp.StatusCode);
+    }
 }

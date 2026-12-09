@@ -63,9 +63,10 @@ dotnet test pos-api/tests/PosApi.Tests/PosApi.Tests.csproj
 └── README.md
 ```
 
-## 🔭 Hướng phát triển
+## 🔭 Trạng thái & Hướng phát triển
 
-- **A1-2: mô phỏng dữ liệu và mô hình LightGBM cho dự báo nhu cầu.** Chưa có mã chạy được trong repo. Hiện tại gợi ý nhập hàng theo thời tiết (A1-1) dùng công thức theo hệ số cấu hình trong `appsettings.json`, không dùng mô hình học máy.
+- **A1-2: dự báo nhu cầu LightGBM.** Đã tích hợp `DemandForecastClient` trong `pos-api` gọi `ai-service` endpoint `/api/v1/ai/forecast/demand`, với cơ chế tự động quay về công thức hệ số (A1-1) khi service lỗi, quá thời gian hoặc 503.
+- **AI Copilot (`ai-service/app/routers/copilot.py`) và OCR hóa đơn (`invoices.py`):** Trả câu trả lời/dữ liệu mẫu (mock) khi chưa cấu hình `LLM_API_KEY` (và bật `ai_mock_enabled`), và trả mã `501 Not Implemented` khi đã có LLM key nhưng chờ engine thật ở Sprint 3.
 - Hệ số thời tiết hiện gắn theo tên danh mục; nên chuyển sang `CategoryId` để đổi tên danh mục không làm mất hệ số.
 - Danh mục "Bia & Rượu" trong dữ liệu mẫu chưa có sản phẩm nào.
 ## ⚠️ Lưu ý phần cứng & thiết bị ngoại vi

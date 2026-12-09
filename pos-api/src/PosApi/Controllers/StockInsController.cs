@@ -178,7 +178,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpPost("manual")]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     [ProducesResponseType(typeof(StockInResponse), StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateManual([FromBody] StockInCreateRequest req)
     {

@@ -130,7 +130,7 @@ public class SepayProviderTests
                 .Build();
 
             var provider = new SepayProvider(factoryMock.Object, config, NullLogger<SepayProvider>.Instance);
-            var list = await provider.GetIncomingAsync(DateTime.UtcNow.AddDays(-10), null, CancellationToken.None);
+            var list = await provider.GetIncomingAsync(DateTime.UtcNow.AddDays(-30), null, CancellationToken.None);
             Assert.Empty(list);
         }
 
@@ -148,7 +148,7 @@ public class SepayProviderTests
                 .Build();
 
             var provider = new SepayProvider(factoryMock.Object, config, NullLogger<SepayProvider>.Instance);
-            var list = await provider.GetIncomingAsync(DateTime.UtcNow.AddDays(-10), null, CancellationToken.None);
+            var list = await provider.GetIncomingAsync(DateTime.UtcNow.AddDays(-30), null, CancellationToken.None);
             Assert.Empty(list);
         }
 
@@ -166,7 +166,7 @@ public class SepayProviderTests
                 .Build();
 
             var provider = new SepayProvider(factoryMock.Object, config, NullLogger<SepayProvider>.Instance);
-            var list = await provider.GetIncomingAsync(DateTime.UtcNow.AddDays(-10), null, CancellationToken.None);
+            var list = await provider.GetIncomingAsync(DateTime.UtcNow.AddDays(-30), null, CancellationToken.None);
             Assert.Single(list);
         }
     }

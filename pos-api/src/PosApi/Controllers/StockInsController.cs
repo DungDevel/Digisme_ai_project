@@ -58,7 +58,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     [Consumes("multipart/form-data")]
     [ProducesResponseType(StatusCodes.Status501NotImplemented)]
     public async Task<IActionResult> UploadInvoice(IFormFile file)
@@ -92,7 +92,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpPost("import-xml")]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     [Consumes("multipart/form-data")]
     public async Task<IActionResult> ImportXml(IFormFile file)
     {
@@ -139,7 +139,7 @@ public class StockInsController : ControllerBase
     }
 
     [HttpPost("from-supplier-invoice/{id:int}")]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     [ProducesResponseType(typeof(StockInResponse), StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateFromSupplierInvoice(int id, [FromBody] CreateStockFromInvoiceRequest req)
     {
@@ -336,7 +336,7 @@ public class StockInsController : ControllerBase
         {
             try
             {
-                await _stockInService.RejectInvoiceAsync(id);
+                await _stockInService.RejectInvoiceAsync(id, userId);
                 return Ok(new { message = "Đã từ chối hóa đơn thành công" });
             }
             catch (KeyNotFoundException ex)

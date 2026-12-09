@@ -31,7 +31,7 @@ public interface IStockInService
     Task<StockInResponse> CreateStockInFromSupplierInvoiceAsync(int userId, int invoiceId, CreateStockFromInvoiceRequest req);
     Task<SupplierInvoice> GetInvoiceByIdAsync(int id);
     Task<SupplierInvoice> UpdateInvoiceItemsAsync(int userId, int id, List<StockInItemRequest> items);
-    Task RejectInvoiceAsync(int id);
+    Task RejectInvoiceAsync(int id, int? userId = null);
 }
 
 public class StockInService : IStockInService
@@ -1190,6 +1190,7 @@ public class StockInService : IStockInService
 
             var invoice = await _db.SupplierInvoices.FirstOrDefaultAsync(i => i.Id == invoiceId);
             if (invoice == null) throw new KeyNotFoundException($"Hóa đơn nhà cung cấp {invoiceId} không tồn tại");
+            await ValidateAccountantInvoiceAccessAsync(userId, invoice);
 
             if (invoice.StockInId.HasValue || await _db.StockIns.AnyAsync(s => s.SupplierInvoiceId == invoiceId))
             {
@@ -1358,10 +1359,14 @@ public class StockInService : IStockInService
         return stockIn;
     }
 
-    public async Task RejectInvoiceAsync(int id)
+    public async Task RejectInvoiceAsync(int id, int? userId = null)
     {
         var invoice = await _db.SupplierInvoices.FirstOrDefaultAsync(i => i.Id == id);
         if (invoice == null) throw new KeyNotFoundException($"Hóa đơn {id} không tồn tại");
+        if (userId.HasValue)
+        {
+            await ValidateAccountantInvoiceAccessAsync(userId.Value, invoice);
+        }
         if (invoice.Status == SupplierInvoiceStatus.Confirmed)
             throw new BusinessRuleException("Không thể từ chối hóa đơn đã được xác nhận.");
         if (invoice.StockInId.HasValue || await _db.StockIns.AnyAsync(s => s.SupplierInvoiceId == id))

@@ -407,8 +407,27 @@ public class AccessMatrixTests : IClassFixture<TestAppFactory>
         Assert.Equal(HttpStatusCode.BadRequest, mgrDeleteConfirmedResp.StatusCode);
 
         // Test from-supplier-invoice workflow & inventory check
+        var supplier = new Supplier { Code = "SUP" + Guid.NewGuid().ToString("N").Substring(0, 4), Name = "Sup X", TaxCode = "9876543210", IsActive = true };
+        db.Suppliers.Add(supplier);
+        await db.SaveChangesAsync();
+
         var stockBefore = product.CurrentStock;
-        var invForStock = new SupplierInvoice { ImagePath = "test2.jpg", Status = SupplierInvoiceStatus.PendingReview, CreatedBy = accA.Id };
+        var ocrData = new
+        {
+            items = new[]
+            {
+                new { name = product.Name, unit = "cái", qty = 2, unitPrice = 1000m, total = 2000m, taxRate = 0m, isNonGoods = false, productId = product.Id }
+            }
+        };
+        var invForStock = new SupplierInvoice
+        {
+            ImagePath = "test2.jpg",
+            SellerTaxCode = "9876543210",
+            SellerName = "Sup X",
+            Status = SupplierInvoiceStatus.PendingReview,
+            CreatedBy = accA.Id,
+            OcrResultJson = System.Text.Json.JsonSerializer.Serialize(ocrData)
+        };
         db.SupplierInvoices.Add(invForStock);
         await db.SaveChangesAsync();
         int invForStockId = invForStock.Id;
@@ -420,5 +439,57 @@ public class AccessMatrixTests : IClassFixture<TestAppFactory>
 
         var prodCheck = await db.Products.FindAsync(product.Id);
         Assert.Equal(stockBefore, prodCheck!.CurrentStock);
+    }
+
+    [Fact]
+    public async Task Accountant_Can_Import_EInvoice_Xml()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var ticketService = scope.ServiceProvider.GetRequiredService<ITicketService>();
+
+        var acc = new User { Username = "acc_xml_" + Guid.NewGuid().ToString("N").Substring(0, 4), FullName = "Acc XML", Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com", PasswordHash = Hashing.Hash("Password123"), Role = UserRole.Accountant };
+        db.Users.Add(acc);
+        await db.SaveChangesAsync();
+
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ticketService.IssueAccessToken(acc));
+
+        string sampleXml = @"<?xml version=""1.0"" encoding=""utf-8""?>
+<HDon>
+  <NDHS>
+  <NBan>
+    <MST>0101234567</MST>
+    <Ten>Công ty TNHH Nhà Cung Cấp Mẫu</Ten>
+  </NBan>
+  <HDS>
+    <KýHiệu>C24TST</KýHiệu>
+    <Số>0000001</Số>
+    <Ngày>2026-12-09</Ngày>
+  </HDS>
+  <DSHHDV>
+    <HHDV>
+      <Tên>Sản phẩm mẫu XML</Tên>
+      <ĐVT>cái</ĐVT>
+      <SL>10</SL>
+      <DG>50000</DG>
+      <TS>10</TS>
+    </HHDV>
+  </DSHHDV>
+  </NDHS>
+</HDon>";
+
+        using var content = new MultipartFormDataContent();
+        var xmlBytes = System.Text.Encoding.UTF8.GetBytes(sampleXml);
+        var fileContent = new ByteArrayContent(xmlBytes);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml");
+        content.Add(fileContent, "file", "invoice.xml");
+
+        var supplier = new Supplier { Code = "SUP-XML", Name = "Công ty TNHH Nhà Cung Cấp Mẫu", TaxCode = "0101234567", IsActive = true };
+        db.Suppliers.Add(supplier);
+        await db.SaveChangesAsync();
+
+        var resp = await client.PostAsync("/api/v1/stock-ins/import-xml", content);
+        Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
     }
 }

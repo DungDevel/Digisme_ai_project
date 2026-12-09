@@ -400,5 +400,25 @@ public class AccessMatrixTests : IClassFixture<TestAppFactory>
         await db.SaveChangesAsync();
         var invoiceUpdateConfirmedResp = await client.PutAsJsonAsync($"/api/v1/stock-ins/{invoiceId}/items", invoiceItemsReq);
         Assert.Equal(HttpStatusCode.Forbidden, invoiceUpdateConfirmedResp.StatusCode);
+
+        // Test 3a: Manager calls DELETE on a Confirmed stock-in slip -> 400 Bad Request
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ticketService.IssueAccessToken(mgr));
+        var mgrDeleteConfirmedResp = await client.DeleteAsync($"/api/v1/stock-ins/{stockInId}");
+        Assert.Equal(HttpStatusCode.BadRequest, mgrDeleteConfirmedResp.StatusCode);
+
+        // Test from-supplier-invoice workflow & inventory check
+        var stockBefore = product.CurrentStock;
+        var invForStock = new SupplierInvoice { ImagePath = "test2.jpg", Status = SupplierInvoiceStatus.PendingReview, CreatedBy = accA.Id };
+        db.SupplierInvoices.Add(invForStock);
+        await db.SaveChangesAsync();
+        int invForStockId = invForStock.Id;
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ticketService.IssueAccessToken(accA));
+        var createFromInvReq = new CreateStockFromInvoiceRequest(null, "Note from inv", 0m, null, warehouse.Id);
+        var createFromInvResp = await client.PostAsJsonAsync($"/api/v1/stock-ins/from-supplier-invoice/{invForStockId}", createFromInvReq);
+        Assert.Equal(HttpStatusCode.Created, createFromInvResp.StatusCode);
+
+        var prodCheck = await db.Products.FindAsync(product.Id);
+        Assert.Equal(stockBefore, prodCheck!.CurrentStock);
     }
 }

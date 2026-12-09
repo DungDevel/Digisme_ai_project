@@ -281,6 +281,7 @@ public class SupplierDebtFeatureTests
 
         var product = new Product { Name = "Prod Del", Barcode = "B-" + Guid.NewGuid().ToString("N").Substring(0, 6), CategoryId = category.Id, CurrentStock = 10, IsActive = true };
         context.Products.Add(product);
+        context.Users.Add(new User { Id = 1, Username = "admin", Role = UserRole.Manager });
         var invoice = new SupplierInvoice { Status = SupplierInvoiceStatus.PendingReview, CreatedBy = 1 };
         context.SupplierInvoices.Add(invoice);
         await context.SaveChangesAsync();

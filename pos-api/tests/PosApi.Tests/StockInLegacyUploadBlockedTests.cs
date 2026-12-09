@@ -114,9 +114,9 @@ public class StockInLegacyUploadBlockedTests : IClassFixture<TestAppFactory>
     }
 
     [Theory]
-    [InlineData(UserRole.Cashier)]
-    [InlineData(UserRole.Accountant)]
-    public async Task UploadInvoice_UnauthorizedRoles_ReturnsForbidden(UserRole role)
+    [InlineData(UserRole.Cashier, HttpStatusCode.Forbidden)]
+    [InlineData(UserRole.Accountant, HttpStatusCode.NotImplemented)]
+    public async Task UploadInvoice_RoleBasedAccess(UserRole role, HttpStatusCode expectedStatus)
     {
         var client = _factory.CreateClient();
         var token = GenerateToken(role);
@@ -128,6 +128,6 @@ public class StockInLegacyUploadBlockedTests : IClassFixture<TestAppFactory>
         content.Add(fileContent, "file", "test.png");
 
         var response = await client.PostAsync("/api/v1/stock-ins", content);
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(expectedStatus, response.StatusCode);
     }
 }

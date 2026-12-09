@@ -30,7 +30,7 @@ public interface IStockInService
     Task<EInvoiceImportResponse> ImportEInvoiceXmlAsync(int userId, IFormFile file);
     Task<StockInResponse> CreateStockInFromSupplierInvoiceAsync(int userId, int invoiceId, CreateStockFromInvoiceRequest req);
     Task<SupplierInvoice> GetInvoiceByIdAsync(int id);
-    Task<SupplierInvoice> UpdateInvoiceItemsAsync(int id, List<StockInItemRequest> items);
+    Task<SupplierInvoice> UpdateInvoiceItemsAsync(int userId, int id, List<StockInItemRequest> items);
     Task RejectInvoiceAsync(int id);
 }
 
@@ -260,12 +260,28 @@ public class StockInService : IStockInService
     private async Task ValidateAccountantOwnershipAndDraftAsync(int userId, StockIn stockIn)
     {
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
-        if (user != null && user.Role == UserRole.Accountant)
+        if (user == null)
+            throw new ForbiddenException("Không tìm thấy thông tin người dùng hệ thống");
+        if (user.Role == UserRole.Accountant)
         {
             if (stockIn.Status != StockInStatus.Draft)
                 throw new ForbiddenException("Accountant không có quyền thao tác trên phiếu nhập kho đã duyệt/không còn ở trạng thái Draft");
             if (stockIn.CreatedBy != userId)
                 throw new ForbiddenException("Accountant chỉ được sửa/xóa phiếu nhập nháp do chính mình lập");
+        }
+    }
+
+    private async Task ValidateAccountantInvoiceAccessAsync(int userId, SupplierInvoice invoice)
+    {
+        var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+        if (user == null)
+            throw new ForbiddenException("Không tìm thấy thông tin người dùng hệ thống");
+        if (user.Role == UserRole.Accountant)
+        {
+            if (invoice.Status != SupplierInvoiceStatus.PendingReview)
+                throw new ForbiddenException("Accountant không có quyền thao tác trên hóa đơn đã duyệt/không còn ở trạng thái Pending Review");
+            if (invoice.CreatedBy != userId)
+                throw new ForbiddenException("Accountant chỉ được chỉnh sửa hóa đơn do chính mình tạo");
         }
     }
 
@@ -1142,10 +1158,12 @@ public class StockInService : IStockInService
         return invoice;
     }
 
-    public async Task<SupplierInvoice> UpdateInvoiceItemsAsync(int id, List<StockInItemRequest> items)
+    public async Task<SupplierInvoice> UpdateInvoiceItemsAsync(int userId, int id, List<StockInItemRequest> items)
     {
         var invoice = await _db.SupplierInvoices.FirstOrDefaultAsync(i => i.Id == id);
         if (invoice == null) throw new KeyNotFoundException($"Hóa đơn {id} không tồn tại");
+        await ValidateAccountantInvoiceAccessAsync(userId, invoice);
+
         if (invoice.Status != SupplierInvoiceStatus.PendingReview)
             throw new BusinessRuleException("Chỉ có thể chỉnh sửa hóa đơn ở trạng thái Pending Review");
 

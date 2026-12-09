@@ -229,9 +229,13 @@ public class StockInsController : ControllerBase
     [Authorize(Policy = "ManagerOrAccountant")]
     public async Task<IActionResult> UpdateItems(int id, [FromBody] List<StockInItemRequest> items)
     {
+        var userIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
+        if (userIdClaim == null) return Unauthorized();
+        var userId = int.Parse(userIdClaim.Value);
+
         try
         {
-            var invoice = await _stockInService.UpdateInvoiceItemsAsync(id, items);
+            var invoice = await _stockInService.UpdateInvoiceItemsAsync(userId, id, items);
             return Ok(invoice);
         }
         catch (KeyNotFoundException ex)

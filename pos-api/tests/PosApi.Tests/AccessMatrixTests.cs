@@ -377,5 +377,28 @@ public class AccessMatrixTests : IClassFixture<TestAppFactory>
 
         var getDetailResp = await client.GetAsync($"/api/v1/stock-ins/{stockInId}");
         Assert.Equal(HttpStatusCode.OK, getDetailResp.StatusCode);
+
+        // 3a, 3b, 3c: Test Supplier Invoice Items update (PUT /{id}/items)
+        var invoice = new SupplierInvoice { ImagePath = "test.jpg", Status = SupplierInvoiceStatus.PendingReview, CreatedBy = accA.Id };
+        db.SupplierInvoices.Add(invoice);
+        await db.SaveChangesAsync();
+        int invoiceId = invoice.Id;
+
+        // 3a. Accountant B updates items of invoice created by Accountant A -> 403
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ticketService.IssueAccessToken(accB));
+        var invoiceItemsReq = new List<StockInItemRequest> { new StockInItemRequest(product.Id, 2, 500m) };
+        var invoiceUpdateBResp = await client.PutAsJsonAsync($"/api/v1/stock-ins/{invoiceId}/items", invoiceItemsReq);
+        Assert.Equal(HttpStatusCode.Forbidden, invoiceUpdateBResp.StatusCode);
+
+        // 3b. Accountant A updates items of own invoice when PendingReview -> 200
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ticketService.IssueAccessToken(accA));
+        var invoiceUpdateAResp = await client.PutAsJsonAsync($"/api/v1/stock-ins/{invoiceId}/items", invoiceItemsReq);
+        Assert.Equal(HttpStatusCode.OK, invoiceUpdateAResp.StatusCode);
+
+        // 3c. After approval/confirmation, Accountant A calls PUT /{id}/items -> 403
+        invoice.Status = SupplierInvoiceStatus.Confirmed;
+        await db.SaveChangesAsync();
+        var invoiceUpdateConfirmedResp = await client.PutAsJsonAsync($"/api/v1/stock-ins/{invoiceId}/items", invoiceItemsReq);
+        Assert.Equal(HttpStatusCode.Forbidden, invoiceUpdateConfirmedResp.StatusCode);
     }
 }

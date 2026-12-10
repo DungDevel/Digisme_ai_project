@@ -271,13 +271,34 @@ def health_check():
 
 
 def run_inference_on_crop(pil_crop):
-    prep_cfg = MODEL_CONFIG.get("preprocess", {"height": 32, "width": 256})
+    prep_cfg = MODEL_CONFIG.get("preprocess", {"mode": "fixed", "height": 32, "width": 256})
+    mode = prep_cfg.get("mode", "fixed").lower()
     target_h = prep_cfg.get("height", 32)
-    target_w = prep_cfg.get("width", 256)
+    target_w_max = prep_cfg.get("width", 256)
+    pad_val = prep_cfg.get("pad_value", 255)
 
     gray = pil_crop.convert("L")
-    resized = gray.resize((target_w, target_h), Image.Resampling.BILINEAR)
-    tensor = torch.tensor(list(resized.getdata()), dtype=torch.float32).view(1, 1, target_h, target_w) / 255.0
+
+    if mode == "keep_aspect":
+        orig_w, orig_h = gray.size
+        if orig_h <= 0:
+            orig_h = 32
+        target_w = int(round(target_h * (orig_w / orig_h)))
+        if target_w > target_w_max:
+            target_w = target_w_max
+        target_w = max(8, target_w)
+
+        resized = gray.resize((target_w, target_h), Image.Resampling.BILINEAR)
+        arr_uint8 = np.array(resized, dtype=np.uint8)
+
+        padded_uint8 = np.full((target_h, target_w_max), pad_val, dtype=np.uint8)
+        padded_uint8[:, :target_w] = arr_uint8
+
+        tensor = torch.tensor(padded_uint8, dtype=torch.float32).unsqueeze(0).unsqueeze(0) / 255.0
+    else:
+        resized = gray.resize((target_w_max, target_h), Image.Resampling.BILINEAR)
+        tensor = torch.tensor(list(resized.getdata()), dtype=torch.float32).view(1, 1, target_h, target_w_max) / 255.0
+
     tensor = tensor.to(DEVICE)
 
     with torch.no_grad():

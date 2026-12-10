@@ -67,6 +67,11 @@ Nhận 1 ảnh crop từng từ, trả về kết quả nhận diện từ đó.
      ```
   3. Kiểm tra lại `model_version` qua `GET /health`. Hợp đồng API giữ nguyên không đổi.
 
+### Cấu hình Preprocessing trong `model_config.json`
+API hỗ trợ hai chế độ tiền xử lý (định nghĩa trong `model_config.json` dưới khóa `"preprocess"`):
+- `"mode": "fixed"` (mặc định cho model cũ): Resize trực tiếp ảnh crop về kích thước cố định (`width` x `height`, ví dụ 256x32) bằng nội suy bilinear.
+- `"mode": "keep_aspect"` (dành cho model mới từ `train_crnn_v2.py`): Giữ nguyên tỷ lệ khung hình của crop (chiều cao chuẩn 32, chiều rộng $\text{round}(32 \times w/h)$ kẹp trong $[8, \text{width}]$), sau đó pad bên phải bằng giá trị `pad_value` (mặc định `255`) tới chiều rộng tối đa (`width`). Đảm bảo model mới nạp vào hoạt động chính xác 100% như lúc huấn luyện.
+
 ## 4. Thông số kỹ thuật & Đo lường thực tế
 - **Dung lượng Docker Image**: ~500 MB (`python:3.11-slim` + PyTorch CPU + OpenCV).
 - **Thời gian Build**: ~49 giây.

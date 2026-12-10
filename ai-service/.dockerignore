@@ -10,3 +10,4 @@ ocr/models/
 ocr/rv_survey/
 ml/data/
 ml/models/
+ocr-weights/

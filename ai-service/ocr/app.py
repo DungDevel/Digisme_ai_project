@@ -23,6 +23,9 @@ logger = logging.getLogger("ocr-api")
 OCR_MODE = os.getenv("OCR_MODE", "real").lower()
 MODEL_DIR = Path(os.getenv("MODEL_DIR", "ai-service/ocr/models"))
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")
+OCR_DETECTOR = os.getenv("OCR_DETECTOR", "craft").lower()
+OCR_PAD_Y = float(os.getenv("OCR_PAD_Y", "0.15"))
+CRAFT_MODEL_DIR = Path(os.getenv("CRAFT_MODEL_DIR", "ai-service/ocr/models/craft"))
 
 # Global model & config state
 MODEL_CONFIG = {}
@@ -30,6 +33,7 @@ VOCAB = []
 CHAR2IDX = {}
 IDX2CHAR = {}
 CRNN_MODEL = None
+CRAFT_READER = None
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
@@ -68,8 +72,41 @@ class CRNN(nn.Module):
         return out.log_softmax(2)
 
 
+def sort_boxes_to_lines(boxes):
+    if not boxes:
+        return []
+    sorted_by_y = sorted(boxes, key=lambda b: b[1])
+    lines = []
+    for box in sorted_by_y:
+        x0, y0, x1, y1 = box
+        h = y1 - y0
+        placed = False
+        for line in lines:
+            ly0 = line['min_y']
+            ly1 = line['max_y']
+            overlap = min(y1, ly1) - max(y0, ly0)
+            if overlap > 0.3 * min(h, ly1 - ly0):
+                line['boxes'].append(box)
+                line['min_y'] = min(ly0, y0)
+                line['max_y'] = max(ly1, y1)
+                placed = True
+                break
+        if not placed:
+            lines.append({
+                'min_y': y0,
+                'max_y': y1,
+                'boxes': [box]
+            })
+    lines.sort(key=lambda l: l['min_y'])
+    final_sorted = []
+    for line in lines:
+        line['boxes'].sort(key=lambda b: b[0])
+        final_sorted.extend(line['boxes'])
+    return final_sorted
+
+
 def load_ocr_engine():
-    global MODEL_CONFIG, VOCAB, CHAR2IDX, IDX2CHAR, CRNN_MODEL
+    global MODEL_CONFIG, VOCAB, CHAR2IDX, IDX2CHAR, CRNN_MODEL, CRAFT_READER
 
     config_path = MODEL_DIR / "model_config.json"
     if not config_path.exists():
@@ -123,7 +160,16 @@ def load_ocr_engine():
     model.load_state_dict(state_dict)
     model.eval()
     CRNN_MODEL = model
-    logger.info(f"OCR Engine successfully initialized. Version: {MODEL_CONFIG.get('model_version')}, Mode: {OCR_MODE}")
+
+    if OCR_DETECTOR == "craft":
+        weight_path = CRAFT_MODEL_DIR / "craft_mlt_25k.pth"
+        if not weight_path.exists():
+            raise RuntimeError(f"FATAL: CRAFT weights not found at {weight_path} (download_enabled=False)")
+        logger.info(f"Initializing CRAFT detector from {CRAFT_MODEL_DIR}...")
+        import easyocr
+        CRAFT_READER = easyocr.Reader(['vi', 'en'], gpu=False, model_storage_directory=str(CRAFT_MODEL_DIR), download_enabled=False)
+
+    logger.info(f"OCR Engine successfully initialized. Version: {MODEL_CONFIG.get('model_version')}, Mode: {OCR_MODE}, Detector: {OCR_DETECTOR}")
 
 
 def decode_with_confidence(preds_tensor):
@@ -386,12 +432,51 @@ async def ocr_receipt(file: UploadFile = File(...)):
         raise HTTPException(status_code=500, detail={"error": "OCR model not loaded"})
 
     try:
-        boxes = segment_receipt_words(image)
+        if OCR_DETECTOR == "craft":
+            if CRAFT_READER is None:
+                raise HTTPException(status_code=500, detail={"error": "CRAFT reader not loaded"})
+            img_np = np.array(image.convert("RGB"))
+            h_list, f_list = CRAFT_READER.detect(
+                img_np,
+                text_threshold=0.7,
+                link_threshold=0.4,
+                low_text=0.4,
+                canvas_size=2560,
+                mag_ratio=1.0,
+                width_ths=0,
+                min_size=5,
+                add_margin=0
+            )
+            h_boxes = h_list[0] if len(h_list) > 0 else []
+            f_boxes = f_list[0] if len(f_list) > 0 else []
+
+            boxes = []
+            for b in h_boxes:
+                xmin, xmax, ymin, ymax = b
+                boxes.append([int(xmin), int(ymin), int(xmax), int(ymax)])
+            for poly in f_boxes:
+                xs = [pt[0] for pt in poly]
+                ys = [pt[1] for pt in poly]
+                boxes.append([int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys))])
+
+            boxes = sort_boxes_to_lines(boxes)
+        else:
+            boxes = segment_receipt_words(image)
+
         words_result = []
 
         for box in boxes:
             x0, y0, x1, y1 = box
-            crop = image.crop((x0, y0, x1, y1))
+            box_h = y1 - y0
+            pad_v = int(OCR_PAD_Y * box_h)
+            pad_h = min(6, int(0.05 * (x1 - x0)))
+
+            nx0 = max(0, x0 - pad_h)
+            ny0 = max(0, y0 - pad_v)
+            nx1 = min(w, x1 + pad_h)
+            ny1 = min(h, y1 + pad_h)
+
+            crop = image.crop((nx0, ny0, nx1, ny1))
             if crop.width < 3 or crop.height < 3:
                 continue
             text, conf = run_inference_on_crop(crop)
@@ -399,7 +484,7 @@ async def ocr_receipt(file: UploadFile = File(...)):
                 words_result.append({
                     "text": text,
                     "confidence": round(conf, 4),
-                    "box": box
+                    "box": [nx0, ny0, nx1, ny1]
                 })
 
         # Group lines or construct full text

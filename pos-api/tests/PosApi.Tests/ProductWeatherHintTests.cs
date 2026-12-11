@@ -246,4 +246,12 @@ public class ProductWeatherHintTests : IClassFixture<TestAppFactory>
         Assert.NotNull(hint);
         Assert.Equal(0m, hint.CurrentStock);
     }
+
+    [Fact]
+    public async Task Hint_NonNumericDays_ReturnsBadRequest()
+    {
+        var client = CreateClientWithRole(UserRole.Manager, 888);
+        var resp = await client.GetAsync("/api/v1/restock/weather-insights/products/1?days=abc");
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
 }

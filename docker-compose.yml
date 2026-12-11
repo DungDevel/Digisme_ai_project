@@ -75,11 +75,15 @@ services:
     environment:
       - OCR_MODE=real
       - MODEL_DIR=/app/ocr/models
+      - CRAFT_MODEL_DIR=/app/craft_models
+      - OCR_DETECTOR=${OCR_DETECTOR:-craft}
+      - OCR_PAD_Y=${OCR_PAD_Y:-0.15}
       - CORS_ORIGINS=*
     ports:
       - "8002:8000"
     volumes:
-      - ./ai-service/ocr/models:/app/ocr/models
+      - ${OCR_MODEL_DIR:-./ocr-weights/cos_400k}:/app/ocr/models
+      - ${CRAFT_MODEL_DIR:-./ocr-weights/craft}:/app/craft_models
     restart: unless-stopped
 
 volumes:

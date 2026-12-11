@@ -158,9 +158,49 @@ def split_tokens(line):
     return barcode, moneys, small, words
 
 
+def is_summary(line):
+    """Dong cong tien truoc thue / tien thue o cuoi bang."""
+    t = line_text(line)
+    return "truoc thue" in t or "tien thue" in t or t.startswith("cong tien")
+
+
+def is_tax_line(line):
+    t = line_text(line)
+    return t.startswith("vat") or t.startswith("thue")
+
+
+UNITS = {"cai", "hop", "chai", "goi", "thung", "lon", "kg", "bich", "loc", "cuon", "bo", "bao", "vi"}
+SKU_RE = re.compile(r"^[A-Z]{2,4}\d{2,6}$")
+
+
+def columns_of(header_line):
+    """Vi tri x cua cot DVT va SL, neu bang co."""
+    columns = {}
+    for w in header_line:
+        t = normalize_text(w["text"]).strip(".:")
+        if t in ("dvt", "sl"):
+            columns[t] = _cx(w)
+    return columns
+
+
+def take_columns(line, columns):
+    """Rut don vi tinh va so luong theo cot; tra ve (con lai, unit, qty)."""
+    rest, unit, qty = [], None, None
+    for w in line:
+        reach = 2.5 * (w["box"][3] - w["box"][1])
+        near = lambda key: key in columns and abs(_cx(w) - columns[key]) <= reach
+        if unit is None and near("dvt") and normalize_text(w["text"]) in UNITS:
+            unit = w["text"]
+        elif qty is None and near("sl") and re.match(r"^[1-9]\d{0,3}$", w["text"]):
+            qty = int(w["text"])
+        else:
+            rest.append(w)
+    return rest, unit, qty
+
+
 def new_item(name_words):
     return {"name_words": list(name_words), "barcode": None, "qty": None, "unitPrice": None,
-            "lineTotal": None, "discount": 0, "conf": [w["confidence"] for w in name_words]}
+            "lineTotal": None, "discount": 0, "unit": "", "tax": 0, "conf": [w["confidence"] for w in name_words]}
 
 
 def fill_numbers(item, barcode, moneys, qty, line):
@@ -177,10 +217,19 @@ def fill_numbers(item, barcode, moneys, qty, line):
     item["conf"] += [w["confidence"] for w in line]
 
 
-def parse_table(rows):
+def parse_table(rows, columns):
     items, pending, discount_mode = [], None, False
     for line in rows:
+        if is_tax_line(line):
+            # Thue cua mat hang ngay tren; so cuoi cung la tien thue
+            moneys = split_tokens(line)[1]
+            if items and moneys:
+                items[-1]["tax"] += abs(moneys[-1][0])
+            continue
+        line, unit, column_qty = take_columns(line, columns)
         barcode, moneys, small, words = split_tokens(line)
+        if column_qty is not None:
+            small = [(column_qty, None)]
         text = line_text(line)
         if any(p in text for p in FOOTER_PHRASES):
             continue
@@ -223,12 +272,13 @@ def parse_table(rows):
             item = pending or new_item([])
             pending = None
             first_x = moneys[0][1]["box"][0]
-            qty = None
-            if small and small[-1][1]["box"][0] > min(w["box"][0] for w in words):
+            qty = column_qty
+            if qty is None and small and small[-1][1]["box"][0] > min(w["box"][0] for w in words):
                 qty = small[-1][0]
             item["name_words"] += [w for w in words if w["box"][0] < first_x
                                    and not re.match(r"^0+[đd]?$", w["text"])]
             fill_numbers(item, None, moneys, qty, line)
+            item["unit"] = unit or item["unit"]
             items.append(item)
         elif has_text:
             if pending is None:
@@ -249,25 +299,31 @@ def finish_item(raw):
     if total is None:
         total = 0
         flags.append("line_total_missing")
-    elif qty and price and qty * price != total:
-        flags.append("price_mismatch")
+    elif qty and price and total not in (qty * price, qty * price + raw["tax"]):
+        # OCR mat chu so dau: chi sua khi phan doc duoc trung duoi cua gia tri tinh ra
+        expected = qty * price + raw["tax"]
+        if total >= 1000 and str(expected).endswith(str(total)):
+            total = expected
+            flags.append("line_total_corrected")
+        else:
+            flags.append("price_mismatch")
     code = raw["barcode"]
     if code and not (len(code) in (12, 13) and validate_ean13(code.zfill(13))):
         flags.append("barcode_invalid")
-    name = " ".join(w["text"] for w in raw["name_words"])
+    words = [w["text"] for w in raw["name_words"] if w["text"] != "-"]
+    sku = next((t for t in words if SKU_RE.match(t)), None)
+    name = " ".join(t for t in words if t != sku)
     if not name:
         flags.append("name_missing")
     conf = raw["conf"]
-    return {"name": name or "Sản phẩm", "unit": "", "qty": qty, "unitPrice": price,
+    return {"name": name or "Sản phẩm", "sku": sku, "unit": raw["unit"], "tax": raw["tax"], "qty": qty, "unitPrice": price,
             "lineTotal": total, "discount": raw["discount"],
             "confidence": round(sum(conf) / len(conf), 4) if conf else 0.0,
             "barcode": code, "flags": flags}
 
 
-def find_supplier(lines, img_h):
+def find_supplier(lines):
     for line in lines:
-        if _cy(line[0]) > 0.25 * img_h:
-            break
         # Bo logo chuoi cua hang
         words = [w["text"] for w in line
                  if difflib.SequenceMatcher(None, normalize_text(w["text"]), "vincommerce").ratio() < 0.7]
@@ -278,12 +334,12 @@ def find_supplier(lines, img_h):
 
 def parse_invoice(words, image_size):
     warnings = []
-    img_h = image_size[1] if image_size and len(image_size) == 2 else 1000
     lines = [merge_number_groups(l) for l in sort_words_to_lines(words)]
 
     header = next((i for i, l in enumerate(lines) if is_header_line(l)), None)
     start = 0 if header is None else header + 1
-    end = next((i for i in range(start, len(lines)) if total_priority(lines[i])), None)
+    end = next((i for i in range(start, len(lines))
+                if total_priority(lines[i]) or is_summary(lines[i])), None)
 
     total, best = 0, 0
     for i in range(start, len(lines)):
@@ -294,7 +350,7 @@ def parse_invoice(words, image_size):
         if values and priority > best:
             total, best = values[-1], priority
 
-    raw_items = parse_table(lines[start:end]) if lines else []
+    raw_items = parse_table(lines[start:end], columns_of(lines[header]) if header is not None else {}) if lines else []
     items = [finish_item(r) for r in raw_items]
 
     if not words:
@@ -312,7 +368,7 @@ def parse_invoice(words, image_size):
         "overallConfidence": round(overall, 4),
         "items": items,
         "total": total,
-        "supplierName": find_supplier(lines, img_h),
+        "supplierName": find_supplier(lines[:header] if header is not None else lines[:5]),
         "engine": "crnn-ctc",
         "reviewRequired": bool(warnings) or any(i["flags"] for i in items) or overall < 0.85,
         "note": "Parsed by invoice_parser",

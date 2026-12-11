@@ -125,6 +125,29 @@ class TestInvoiceParser(unittest.TestCase):
         res = parse_invoice(self._words(rows, slope=0.04), [1000, 1000])
         self.assertEqual([i["lineTotal"] for i in res["items"]], [11000, 12000, 13000, 14000])
 
+    def test_supplier_invoice_with_unit_vat_and_summary(self):
+        def row(y, *cells):
+            return [{"text": t, "confidence": 0.99, "box": [x, y, x + 9 * len(t), y + 16]} for t, x in cells]
+        words = (
+            row(550, ("CÔNG", 280), ("TY", 330), ("BAO", 360), ("BÌ", 400))
+            + row(810, ("Tên", 40), ("hàng", 75), ("ĐVT", 334), ("SL", 418), ("Đơn", 556), ("giá", 595), ("T.Tiền", 790))
+            + row(860, ("Bánh", 40), ("Socola", 90), ("-", 190), ("SP168", 227), ("cái", 340), ("120", 414),
+                  ("55.000", 568), ("128.000", 778))
+            + row(880, ("VAT", 40), ("8%:", 75), ("528.000đ", 110))
+            + row(1010, ("Tiền", 40), ("hàng", 85), ("trước", 130), ("thuế:", 180), ("6.600.000", 745))
+            + row(1036, ("Tiền", 40), ("thuế", 85), ("GTGT:", 130), ("528.000", 760))
+            + row(1083, ("TỔNG", 40), ("THANH", 95), ("TOÁN:", 160), ("7.128.000", 725))
+        )
+        res = parse_invoice(words, [870, 1883])
+        self.assertEqual(res["supplierName"], "CÔNG TY BAO BÌ")
+        self.assertEqual(len(res["items"]), 1)
+        item = res["items"][0]
+        self.assertEqual((item["name"], item["sku"], item["unit"], item["qty"]), ("Bánh Socola", "SP168", "cái", 120))
+        self.assertEqual((item["unitPrice"], item["tax"], item["lineTotal"]), (55000, 528000, 7128000))
+        self.assertIn("line_total_corrected", item["flags"])
+        self.assertEqual(res["total"], 7128000)
+        self.assertEqual(res["warnings"], [])
+
     def test_fixtures_against_ground_truth(self):
         fix_path = Path(__file__).parent / "fixtures_3_receipts.json"
         ans_path = Path(__file__).parent / "dap_an_3_hoa_don.json"

@@ -24,16 +24,34 @@ public class SupplierInvoiceXmlTests : IClassFixture<TestAppFactory>
     private string GenerateToken(UserRole role, bool isOwner = false, int userId = 999)
     {
         using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var ticketService = scope.ServiceProvider.GetRequiredService<ITicketService>();
-        var user = new User
+
+        var existing = db.Users.Find(userId);
+        if (existing == null)
         {
-            Id = userId,
-            Username = "testuser_" + Guid.NewGuid().ToString("N").Substring(0, 4),
-            FullName = "Test User",
-            Role = role,
-            IsOwner = isOwner
-        };
-        return ticketService.IssueAccessToken(user);
+            var user = new User
+            {
+                Id = userId,
+                Username = $"testuser_{role}_{userId}",
+                Email = $"user_{role}_{userId}@test.local",
+                FullName = "Test User " + userId,
+                PasswordHash = Hashing.Hash("password123"),
+                Role = role,
+                IsOwner = isOwner
+            };
+            db.Users.Add(user);
+            db.SaveChanges();
+        }
+        else
+        {
+            existing.Role = role;
+            existing.IsOwner = isOwner;
+            db.SaveChanges();
+        }
+
+        var dbUser = db.Users.Find(userId)!;
+        return ticketService.IssueAccessToken(dbUser);
     }
 
     private string GenerateUniqueInvoiceXml(string invoiceNumber, string taxCode = "0101-234567", decimal total = 92400m, string itemName = "Nước suối Lavie 500ml", string unit = "chai", decimal qty = 24m, decimal price = 3500m)
@@ -314,10 +332,10 @@ public class SupplierInvoiceXmlTests : IClassFixture<TestAppFactory>
     }
 
     [Fact]
-    public async Task ImportXml_Endpoint_Returns403_ForCashierAndAccountant()
+    public async Task ImportXml_Endpoint_Returns403_ForCashier()
     {
         var client = _factory.CreateClient();
-        var token = GenerateToken(UserRole.Accountant);
+        var token = GenerateToken(UserRole.Cashier);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         var fixturePath = Path.Combine(AppContext.BaseDirectory, "Fixtures", "einvoice", "TONGHOP_valid.xml");
@@ -1392,5 +1410,41 @@ public class SupplierInvoiceXmlTests : IClassFixture<TestAppFactory>
 
         var stockInResp = await response.Content.ReadFromJsonAsync<StockInResponse>();
         Assert.True(stockInResp!.Warnings == null || !stockInResp.Warnings.Any(w => w.Contains("lệch so với tổng giá trị phiếu nhập")));
+    }
+
+    [Fact]
+    public async Task CreateFromSupplierInvoice_Returns403_ForAccountant_WhenInvoiceNotPendingReview()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        int accountantId = 994;
+        var sup = db.Suppliers.Add(new Supplier { Code = "NCC-ACC-" + Guid.NewGuid().ToString("N").Substring(0, 4), Name = "Company Acc", TaxCode = "9999999999", IsActive = true }).Entity;
+        await db.SaveChangesAsync();
+
+        var invoice = db.SupplierInvoices.Add(new SupplierInvoice
+        {
+            ImagePath = "test.xml",
+            SellerTaxCode = "9999999999",
+            SellerName = sup.Name,
+            InvoiceSeries = "1C",
+            InvoiceNumber = "999099",
+            TotalAmount = 5000m,
+            OcrResultJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                items = new[] { new { name = "Item", unit = "cái", qty = 1m, unitPrice = 5000m, total = 5000m, taxRate = 10m, isNonGoods = false, productId = (int?)null } }
+            }),
+            Status = SupplierInvoiceStatus.Confirmed, // Not PendingReview
+            CreatedBy = accountantId
+        }).Entity;
+        await db.SaveChangesAsync();
+
+        var client = _factory.CreateClient();
+        var token = GenerateToken(UserRole.Accountant, isOwner: false, userId: accountantId);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var req = new CreateStockFromInvoiceRequest(null, null, null, null, null);
+        var response = await client.PostAsJsonAsync($"/api/v1/stock-ins/from-supplier-invoice/{invoice.Id}", req);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 }

@@ -176,12 +176,27 @@ public class SettingsController : ControllerBase
             _db.StoreSettings.Add(setting);
         }
 
+        bool latChanged = hasLat && setting.Latitude != req.Latitude;
+        bool lonChanged = hasLon && setting.Longitude != req.Longitude;
+
         if (hasLat) setting.Latitude = req.Latitude;
         if (hasLon) setting.Longitude = req.Longitude;
         if (req.Province != null) setting.Province = req.Province.Trim();
         if (req.LocationSource != null) setting.LocationSource = req.LocationSource.Trim().ToLowerInvariant();
         setting.LocationConfirmedAt = DateTime.UtcNow;
         setting.UpdatedAt = DateTime.UtcNow;
+
+        if (latChanged || lonChanged)
+        {
+            var todayVn = DateTime.UtcNow.AddHours(7).Date;
+            var oldForecasts = await _db.WeatherDailies
+                .Where(w => w.Kind == "Forecast" && w.Date >= todayVn)
+                .ToListAsync();
+            if (oldForecasts.Count > 0)
+            {
+                _db.WeatherDailies.RemoveRange(oldForecasts);
+            }
+        }
 
         var userId = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value);
         PosLogService.Write(_db, "STORE_LOCATION_UPDATED", userId, "settings", "1");

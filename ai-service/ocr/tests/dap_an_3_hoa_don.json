@@ -1,0 +1,36 @@
+{
+  "00000005.jpg": {
+    "invoiceId": "mock-00000005", "overallConfidence": 1.0, "engine": "mock", "reviewRequired": true, "note": "Nhap tay tu anh", "warnings": [],
+    "supplierName": "NHÀ SÁCH GD-TC CẨM PHẢ", "total": 7000,
+    "items": [
+      {"name": "Áo mưa giấy", "unit": "", "qty": 1, "unitPrice": 7000, "lineTotal": 7000, "discount": 0, "confidence": 1.0, "barcode": null, "flags": []}
+    ]
+  },
+  "00000006.jpg": {
+    "invoiceId": "mock-00000006", "overallConfidence": 1.0, "engine": "mock", "reviewRequired": true, "note": "Nhap tay tu anh", "warnings": [],
+    "supplierName": "VM+ HNI 32 Láng Trung", "total": 128900,
+    "items": [
+      {"name": "Trứng gà tươi Dabaco hộp 10 quả", "unit": "", "qty": 1, "unitPrice": 25600, "lineTotal": 25600, "discount": 0, "confidence": 1.0, "barcode": "8936057560032", "flags": []},
+      {"name": "SCU có đường Probi VNM L4 chaix130ml", "unit": "", "qty": 2, "unitPrice": 34300, "lineTotal": 68600, "discount": 8800, "confidence": 1.0, "barcode": "8934673304528", "flags": []},
+      {"name": "Bánh xếp kiểu hàn quốc nhân thịt - 175g", "unit": "", "qty": 1, "unitPrice": 27000, "lineTotal": 27000, "discount": 6500, "confidence": 1.0, "barcode": "8934717401305", "flags": []},
+      {"name": "Sữa TTT Dalat Milk không đường hộp 180ml", "unit": "", "qty": 2, "unitPrice": 11500, "lineTotal": 23000, "discount": 0, "confidence": 1.0, "barcode": "8938503131780", "flags": []}
+    ]
+  },
+  "00000007.jpg": {
+    "invoiceId": "mock-00000007", "overallConfidence": 1.0, "engine": "mock", "reviewRequired": true, "note": "Nhap tay tu anh", "warnings": [],
+    "supplierName": "VM+ QNH Tổ 7, Khu Minh Tiến A", "total": 543704,
+    "items": [
+      {"name": "Đùi tỏi gà CP - Khay 500G", "unit": "", "qty": 1, "unitPrice": 51900, "lineTotal": 51900, "discount": 25950, "confidence": 1.0, "barcode": "1155151000000", "flags": ["barcode_invalid"]},
+      {"name": "Đùi tỏi gà CP - Khay 500G", "unit": "", "qty": 1, "unitPrice": 51900, "lineTotal": 51900, "discount": 25950, "confidence": 1.0, "barcode": "1155151000000", "flags": ["barcode_invalid"]},
+      {"name": "Đùi tỏi gà CP - Khay 500G", "unit": "", "qty": 1, "unitPrice": 51900, "lineTotal": 51900, "discount": 25950, "confidence": 1.0, "barcode": "1155151000000", "flags": ["barcode_invalid"]},
+      {"name": "Đùi tỏi gà CP - Khay 500G", "unit": "", "qty": 1, "unitPrice": 51900, "lineTotal": 51900, "discount": 25950, "confidence": 1.0, "barcode": "1155151000000", "flags": ["barcode_invalid"]},
+      {"name": "Táo Envy NewZealand 90-110 157.500/KG x 2,422 KG", "unit": "", "qty": 1, "unitPrice": 381465, "lineTotal": 381465, "discount": 35361, "confidence": 1.0, "barcode": "2602393024229", "flags": []},
+      {"name": "ACK Phở trộn đệ nhất Phở Thập cẩm Cay 82g", "unit": "", "qty": 2, "unitPrice": 11000, "lineTotal": 22000, "discount": 0, "confidence": 1.0, "barcode": "8934563276164", "flags": []},
+      {"name": "ACK Mì Udon Nhật Bản Vina 75g", "unit": "", "qty": 1, "unitPrice": 8000, "lineTotal": 8000, "discount": 0, "confidence": 1.0, "barcode": "8934563146153", "flags": []},
+      {"name": "PALDO Mì trộn Jjajangmen Paldo gói 200g", "unit": "", "qty": 1, "unitPrice": 27800, "lineTotal": 27800, "discount": 0, "confidence": 1.0, "barcode": "648436100590", "flags": []},
+      {"name": "Bánh sừng bò Bauli Moonfils Vani 47g", "unit": "", "qty": 1, "unitPrice": 9000, "lineTotal": 9000, "discount": 0, "confidence": 1.0, "barcode": "8908009419217", "flags": []},
+      {"name": "Nc uống ion PocariSweat T24 chaix350ml", "unit": "", "qty": 1, "unitPrice": 12000, "lineTotal": 12000, "discount": 0, "confidence": 1.0, "barcode": "8997035600645", "flags": []},
+      {"name": "Trà sữa Bale Matcha Milk Tea 230Ml", "unit": "", "qty": 1, "unitPrice": 15000, "lineTotal": 15000, "discount": 0, "confidence": 1.0, "barcode": "8850388520445", "flags": []}
+    ]
+  }
+}

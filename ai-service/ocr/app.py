@@ -16,6 +16,11 @@ from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+try:
+    from ocr.invoice_parser import parse_invoice
+except ImportError:
+    from invoice_parser import parse_invoice
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("ocr-api")
 
@@ -25,6 +30,7 @@ MODEL_DIR = Path(os.getenv("MODEL_DIR", "ai-service/ocr/models"))
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")
 OCR_DETECTOR = os.getenv("OCR_DETECTOR", "craft").lower()
 OCR_PAD_Y = float(os.getenv("OCR_PAD_Y", "0.15"))
+OCR_SPLIT_GAP = float(os.getenv("OCR_SPLIT_GAP", "0.22"))  # 0 = tat
 CRAFT_MODEL_DIR = Path(os.getenv("CRAFT_MODEL_DIR", "ai-service/ocr/models/craft"))
 
 # Global model & config state
@@ -103,6 +109,37 @@ def sort_boxes_to_lines(boxes):
         line['boxes'].sort(key=lambda b: b[0])
         final_sorted.extend(line['boxes'])
     return final_sorted
+
+
+def split_box(gray, box, gap_ratio):
+    """Tach o tai cac khoang trang doc rong >= gap_ratio * chieu cao o."""
+    x0, y0, x1, y1 = box
+    x0, y0 = max(0, x0), max(0, y0)
+    crop = gray[y0:y1, x0:x1]
+    if crop.size == 0:
+        return [box]
+    _, ink = cv2.threshold(crop, 0, 1, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    if ink.mean() > 0.5:
+        ink = 1 - ink
+    cols = np.flatnonzero(ink.sum(axis=0))
+    if cols.size == 0:
+        return [box]
+    min_gap = max(3, gap_ratio * (y1 - y0))
+    parts, start = [], cols[0]
+    for a, b in zip(cols[:-1], cols[1:]):
+        if b - a - 1 >= min_gap:
+            parts.append((start, a + 1))
+            start = b
+    parts.append((start, cols[-1] + 1))
+    if len(parts) == 1:
+        return [box]
+    return [[int(x0 + s), y0, int(x0 + e), y1] for s, e in parts]
+
+
+def is_word(text):
+    """Chi chap nhan manh tach neu la tu >= 2 chu cai (khong cat so, ma hang)."""
+    core = text.strip(".,:;!?()")
+    return len(core) >= 2 and core.isalpha()
 
 
 def load_ocr_engine():
@@ -394,6 +431,122 @@ def io_stream(data: bytes):
     return io.BytesIO(data)
 
 
+def extract_words_from_image(image):
+    w, h = image.size
+    if OCR_DETECTOR == "craft":
+        if CRAFT_READER is None:
+            raise RuntimeError("CRAFT reader not loaded")
+        img_np = np.array(image.convert("RGB"))
+        h_list, f_list = CRAFT_READER.detect(
+            img_np,
+            text_threshold=0.7,
+            link_threshold=0.4,
+            low_text=0.4,
+            canvas_size=2560,
+            mag_ratio=1.0,
+            width_ths=0,
+            min_size=5,
+            add_margin=0
+        )
+        h_boxes = h_list[0] if len(h_list) > 0 else []
+        f_boxes = f_list[0] if len(f_list) > 0 else []
+
+        boxes = []
+        for b in h_boxes:
+            xmin, xmax, ymin, ymax = b
+            boxes.append([int(xmin), int(ymin), int(xmax), int(ymax)])
+        for poly in f_boxes:
+            xs = [pt[0] for pt in poly]
+            ys = [pt[1] for pt in poly]
+            boxes.append([int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys))])
+
+        boxes = sort_boxes_to_lines(boxes)
+    else:
+        boxes = segment_receipt_words(image)
+
+    def read_box(box):
+        x0, y0, x1, y1 = box
+        pad_v = int(OCR_PAD_Y * (y1 - y0))
+        pad_h = min(6, int(0.05 * (x1 - x0)))
+        padded = [max(0, x0 - pad_h), max(0, y0 - pad_v),
+                  min(w, x1 + pad_h), min(h, y1 + pad_v)]
+        crop = image.crop(tuple(padded))
+        if crop.width < 3 or crop.height < 3:
+            return None
+        text, conf = run_inference_on_crop(crop)
+        if not text.strip():
+            return None
+        return {"text": text, "confidence": round(conf, 4), "box": padded}
+
+    gray = np.array(image.convert("L"))
+    words_result = []
+
+    for box in boxes:
+        word = read_box(box)
+        if word is None:
+            continue
+        found = [word]
+        if OCR_SPLIT_GAP > 0:
+            parts = split_box(gray, box, OCR_SPLIT_GAP)
+            if len(parts) > 1:
+                reads = [read_box(p) for p in parts]
+                if all(r and is_word(r["text"]) for r in reads):
+                    logger.info(f"split: {word['text']!r} -> {[r['text'] for r in reads]}")
+                    found = reads
+        words_result.extend(r for r in found if r["text"].strip())
+    return words_result
+
+
+@app.post("/ocr/invoice")
+async def ocr_invoice(file: UploadFile = File(...)):
+    contents = await file.read()
+    if len(contents) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail={"error": "File size exceeds 5MB limit"})
+
+    try:
+        image = Image.open(io.BytesIO(contents))
+        image = ImageOps.exif_transpose(image)
+    except Exception:
+        raise HTTPException(status_code=400, detail={"error": "Invalid image file"})
+
+    w, h = image.size
+
+    if OCR_MODE == "mock":
+        return {
+            "invoiceId": "d3b07384-d113-4ec6-a544-7708c9096232",
+            "overallConfidence": 0.72,
+            "items": [
+                {
+                    "name": "(Mẫu) Nước suối Lavie 500ml",
+                    "unit": "chai",
+                    "qty": 24,
+                    "unitPrice": 3500,
+                    "lineTotal": 84000,
+                    "confidence": 0.95,
+                    "barcode": "000000003",
+                    "flags": []
+                }
+            ],
+            "total": 84000,
+            "supplierName": "(Mẫu) Công ty TNHH Phân Phối ABC",
+            "engine": "mock",
+            "reviewRequired": False,
+            "note": "Mock invoice extraction",
+            "warnings": []
+        }
+
+    if CRNN_MODEL is None:
+        raise HTTPException(status_code=500, detail={"error": "OCR model not loaded"})
+
+    try:
+        words_result = extract_words_from_image(image)
+        invoice_result = parse_invoice(words_result, [w, h])
+        return invoice_result
+    except Exception as e:
+        logger.error(f"Error during structured invoice OCR: {e}")
+        raise HTTPException(status_code=500, detail={"error": str(e)})
+
+
 @app.post("/ocr/receipt")
 async def ocr_receipt(file: UploadFile = File(...)):
     contents = await file.read()
@@ -432,60 +585,7 @@ async def ocr_receipt(file: UploadFile = File(...)):
         raise HTTPException(status_code=500, detail={"error": "OCR model not loaded"})
 
     try:
-        if OCR_DETECTOR == "craft":
-            if CRAFT_READER is None:
-                raise HTTPException(status_code=500, detail={"error": "CRAFT reader not loaded"})
-            img_np = np.array(image.convert("RGB"))
-            h_list, f_list = CRAFT_READER.detect(
-                img_np,
-                text_threshold=0.7,
-                link_threshold=0.4,
-                low_text=0.4,
-                canvas_size=2560,
-                mag_ratio=1.0,
-                width_ths=0,
-                min_size=5,
-                add_margin=0
-            )
-            h_boxes = h_list[0] if len(h_list) > 0 else []
-            f_boxes = f_list[0] if len(f_list) > 0 else []
-
-            boxes = []
-            for b in h_boxes:
-                xmin, xmax, ymin, ymax = b
-                boxes.append([int(xmin), int(ymin), int(xmax), int(ymax)])
-            for poly in f_boxes:
-                xs = [pt[0] for pt in poly]
-                ys = [pt[1] for pt in poly]
-                boxes.append([int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys))])
-
-            boxes = sort_boxes_to_lines(boxes)
-        else:
-            boxes = segment_receipt_words(image)
-
-        words_result = []
-
-        for box in boxes:
-            x0, y0, x1, y1 = box
-            box_h = y1 - y0
-            pad_v = int(OCR_PAD_Y * box_h)
-            pad_h = min(6, int(0.05 * (x1 - x0)))
-
-            nx0 = max(0, x0 - pad_h)
-            ny0 = max(0, y0 - pad_v)
-            nx1 = min(w, x1 + pad_h)
-            ny1 = min(h, y1 + pad_h)
-
-            crop = image.crop((nx0, ny0, nx1, ny1))
-            if crop.width < 3 or crop.height < 3:
-                continue
-            text, conf = run_inference_on_crop(crop)
-            if text.strip():
-                words_result.append({
-                    "text": text,
-                    "confidence": round(conf, 4),
-                    "box": [nx0, ny0, nx1, ny1]
-                })
+        words_result = extract_words_from_image(image)
 
         # Group lines or construct full text
         # Simple grouping by line y-center

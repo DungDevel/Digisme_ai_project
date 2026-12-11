@@ -171,6 +171,10 @@ public class StockInsController : ControllerBase
                 return BadRequest(new { error = ex.Message });
             return BadRequest(new { error = ex.Message });
         }
+        catch (ForbiddenException ex)
+        {
+            return StatusCode(403, new { error = ex.Message });
+        }
         catch (Exception ex)
         {
             return StatusCode(500, new { error = $"Lỗi tạo phiếu nhập từ hóa đơn: {ex.Message}" });

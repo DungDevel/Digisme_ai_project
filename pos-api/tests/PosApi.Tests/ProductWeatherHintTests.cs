@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using PosApi.Data;
 using PosApi.Domain;
 using PosApi.Services;
@@ -253,5 +255,39 @@ public class ProductWeatherHintTests : IClassFixture<TestAppFactory>
         var client = CreateClientWithRole(UserRole.Manager, 888);
         var resp = await client.GetAsync("/api/v1/restock/weather-insights/products/1?days=abc");
         Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    private sealed class ThrowingForecastClient : IDemandForecastClient
+    {
+        public Task<IReadOnlyDictionary<int, decimal>?> ForecastTotalsAsync(
+            IReadOnlyList<WeatherDayForecast> days,
+            IReadOnlyList<ProductDemandInput> products,
+            CancellationToken cancellationToken = default)
+        {
+            throw new HttpRequestException("AI service down");
+        }
+    }
+
+    [Fact]
+    public async Task Hint_AiServiceFails_FallsBackToFormula()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var setting = await db.StoreSettings.FirstAsync(s => s.Id == 1);
+        setting.Latitude = 10.76;
+        setting.Longitude = 106.66;
+        await db.SaveChangesAsync();
+
+        var prod = await db.Products.FirstAsync();
+        var weather = new MockWeatherProvider();
+        var config = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        var throwingClient = new ThrowingForecastClient();
+
+        var service = new WeatherRestockService(db, weather, config, NullLogger<WeatherRestockService>.Instance, throwingClient);
+        var result = await service.GetProductWeatherHintAsync(prod.Id, 3);
+
+        Assert.NotNull(result);
+        Assert.Equal("formula", result.Source);
+        Assert.Equal("AI-service lỗi, fallback về công thức hệ số quy tắc", result.SourceNote);
     }
 }

@@ -1,0 +1,249 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using PosApi.Data;
+using PosApi.Domain;
+using PosApi.Services;
+using Xunit;
+
+namespace PosApi.Tests;
+
+public class ProductWeatherHintTests : IClassFixture<TestAppFactory>
+{
+    private readonly TestAppFactory _factory;
+
+    public ProductWeatherHintTests(TestAppFactory factory) => _factory = factory;
+
+    private string GenerateToken(UserRole role, int userId = 888)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var ticketService = scope.ServiceProvider.GetRequiredService<ITicketService>();
+
+        var existing = db.Users.Find(userId);
+        if (existing == null)
+        {
+            var user = new User
+            {
+                Id = userId,
+                Username = $"hint_user_{role}_{userId}",
+                Email = $"hint_{role}_{userId}@test.local",
+                FullName = "Hint User " + userId,
+                PasswordHash = Hashing.Hash("password123"),
+                Role = role,
+                IsOwner = (role == UserRole.Manager)
+            };
+            db.Users.Add(user);
+            db.SaveChanges();
+        }
+        var dbUser = db.Users.Find(userId)!;
+        return ticketService.IssueAccessToken(dbUser);
+    }
+
+    private HttpClient CreateClientWithRole(UserRole role, int userId = 888)
+    {
+        var client = _factory.CreateClient();
+        var token = GenerateToken(role, userId);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    [Fact]
+    public async Task Hint_RainScenario_ReturnsAiSource_WhenDays3()
+    {
+        int prodId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var setting = await db.StoreSettings.FirstAsync(s => s.Id == 1);
+            setting.Latitude = 10.76;
+            setting.Longitude = 106.66;
+            await db.SaveChangesAsync();
+
+            var cat = await db.Categories.FirstAsync(c => c.Name == "Thực phẩm khô");
+            var prod = db.Products.Add(new Product
+            {
+                Name = "Mì gói Test " + Guid.NewGuid().ToString("N")[..6],
+                Barcode = "MIGOI" + Random.Shared.Next(100000, 999999),
+                CategoryId = cat.Id,
+                CostPrice = 3000m,
+                RetailPrice = 5000m,
+                CurrentStock = 10m,
+                IsActive = true
+            }).Entity;
+            await db.SaveChangesAsync();
+            prodId = prod.Id;
+        }
+
+        var client = CreateClientWithRole(UserRole.Manager, 881);
+        var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/{prodId}?days=3");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var hint = await resp.Content.ReadFromJsonAsync<ProductWeatherHintResponseDto>();
+        Assert.NotNull(hint);
+        Assert.True(hint.Available);
+        Assert.Equal("None", hint.UnavailableReason);
+        Assert.Equal(3, hint.Days);
+        Assert.Contains("Open-Meteo", hint.Attribution);
+    }
+
+    [Fact]
+    public async Task Hint_MissingLocation_ReturnsAvailableFalse()
+    {
+        int prodId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var setting = await db.StoreSettings.FirstAsync(s => s.Id == 1);
+            setting.Latitude = null;
+            setting.Longitude = null;
+            await db.SaveChangesAsync();
+            prodId = (await db.Products.FirstAsync()).Id;
+        }
+
+        var client = CreateClientWithRole(UserRole.Manager, 882);
+        var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/{prodId}?days=3");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var hint = await resp.Content.ReadFromJsonAsync<ProductWeatherHintResponseDto>();
+        Assert.NotNull(hint);
+        Assert.False(hint.Available);
+        Assert.Equal("LocationMissing", hint.UnavailableReason);
+    }
+
+    [Fact]
+    public async Task Hint_ProductNotFound_Returns404()
+    {
+        var client = CreateClientWithRole(UserRole.Manager, 883);
+        var resp = await client.GetAsync("/api/v1/restock/weather-insights/products/999999?days=3");
+        Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    public async Task Hint_InvalidDays_ReturnsBadRequest(int days)
+    {
+        var client = CreateClientWithRole(UserRole.Manager, 884);
+        var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/1?days={days}");
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(UserRole.Manager, HttpStatusCode.OK)]
+    [InlineData(UserRole.Accountant, HttpStatusCode.Forbidden)]
+    [InlineData(UserRole.Cashier, HttpStatusCode.Forbidden)]
+    public async Task Hint_RBAC_Permissions(UserRole role, HttpStatusCode expectedStatus)
+    {
+        var client = CreateClientWithRole(role, 890 + (int)role);
+        var resp = await client.GetAsync("/api/v1/restock/weather-insights/products/1?days=3");
+        Assert.Equal(expectedStatus, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Hint_Anonymous_ReturnsUnauthorized()
+    {
+        var client = _factory.CreateClient();
+        var resp = await client.GetAsync("/api/v1/restock/weather-insights/products/1?days=3");
+        Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Hint_Days5_AlwaysReturnsFormula()
+    {
+        int prodId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var setting = await db.StoreSettings.FirstAsync(s => s.Id == 1);
+            setting.Latitude = 10.76;
+            setting.Longitude = 106.66;
+            await db.SaveChangesAsync();
+            prodId = (await db.Products.FirstAsync()).Id;
+        }
+
+        var client = CreateClientWithRole(UserRole.Manager, 885);
+        var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/{prodId}?days=5");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var hint = await resp.Content.ReadFromJsonAsync<ProductWeatherHintResponseDto>();
+        Assert.NotNull(hint);
+        Assert.Equal("formula", hint.Source);
+        Assert.Equal(5, hint.Days);
+    }
+
+    [Fact]
+    public async Task Hint_NeverSold_SuggestedQtyZero()
+    {
+        int prodId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var setting = await db.StoreSettings.FirstAsync(s => s.Id == 1);
+            setting.Latitude = 10.76;
+            setting.Longitude = 106.66;
+            await db.SaveChangesAsync();
+
+            var cat = await db.Categories.FirstAsync();
+            var prod = db.Products.Add(new Product
+            {
+                Name = "Sản phẩm chưa từng bán",
+                Barcode = "NEVERSELL99",
+                CategoryId = cat.Id,
+                CostPrice = 1000m,
+                RetailPrice = 2000m,
+                CurrentStock = 10m,
+                IsActive = true
+            }).Entity;
+            await db.SaveChangesAsync();
+            prodId = prod.Id;
+        }
+
+        var client = CreateClientWithRole(UserRole.Manager, 886);
+        var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/{prodId}?days=3");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var hint = await resp.Content.ReadFromJsonAsync<ProductWeatherHintResponseDto>();
+        Assert.NotNull(hint);
+        Assert.Equal(0m, hint.SuggestedQty);
+        Assert.Contains("chưa có lịch sử bán hàng", hint.Reason);
+    }
+
+    [Fact]
+    public async Task Hint_NegativeStock_TreatedAsZero()
+    {
+        int prodId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var setting = await db.StoreSettings.FirstAsync(s => s.Id == 1);
+            setting.Latitude = 10.76;
+            setting.Longitude = 106.66;
+            await db.SaveChangesAsync();
+
+            var cat = await db.Categories.FirstAsync();
+            var prod = db.Products.Add(new Product
+            {
+                Name = "Sản phẩm tồn âm",
+                Barcode = "NEGSTOCK99",
+                CategoryId = cat.Id,
+                CostPrice = 1000m,
+                RetailPrice = 2000m,
+                CurrentStock = -5m,
+                IsActive = true
+            }).Entity;
+            await db.SaveChangesAsync();
+            prodId = prod.Id;
+        }
+
+        var client = CreateClientWithRole(UserRole.Manager, 887);
+        var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/{prodId}?days=3");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var hint = await resp.Content.ReadFromJsonAsync<ProductWeatherHintResponseDto>();
+        Assert.NotNull(hint);
+        Assert.Equal(0m, hint.CurrentStock);
+    }
+}

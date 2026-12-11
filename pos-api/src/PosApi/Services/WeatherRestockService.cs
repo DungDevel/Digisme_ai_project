@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using PosApi.Data;
@@ -36,9 +36,37 @@ public class RestockRecommendationDto
     public decimal CurrentStock { get; set; }
 }
 
+public class WeatherSummaryDayDto
+{
+    public string Date { get; set; } = string.Empty;
+    public decimal TempMax { get; set; }
+    public decimal TempMin { get; set; }
+    public decimal PrecipSum { get; set; }
+    public decimal GustMax { get; set; }
+}
+
+public class ProductWeatherHintResponseDto
+{
+    public int ProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string Unit { get; set; } = string.Empty;
+    public bool Available { get; set; } = true;
+    public string UnavailableReason { get; set; } = "None"; // None, LocationMissing, WeatherUnavailable
+    public int Days { get; set; }
+    public decimal CurrentStock { get; set; }
+    public decimal SuggestedQty { get; set; }
+    public string Source { get; set; } = "formula"; // ai or formula
+    public string SourceNote { get; set; } = string.Empty;
+    public List<WeatherSummaryDayDto> WeatherSummary { get; set; } = new();
+    public List<WeatherConditionDto> Conditions { get; set; } = new();
+    public string Reason { get; set; } = string.Empty;
+    public string Attribution { get; set; } = "Weather data by Open-Meteo.com (CC BY 4.0)";
+}
+
 public interface IWeatherRestockService
 {
     Task<WeatherInsightResponseDto> GetWeatherInsightsAsync(int days);
+    Task<ProductWeatherHintResponseDto?> GetProductWeatherHintAsync(int productId, int days);
 }
 
 public class WeatherRestockService : IWeatherRestockService
@@ -48,55 +76,69 @@ public class WeatherRestockService : IWeatherRestockService
     private readonly IConfiguration _config;
     private readonly ILogger<WeatherRestockService> _logger;
     private readonly IDemandForecastClient? _forecastClient;
+    private readonly TimeProvider _timeProvider;
 
     public WeatherRestockService(
         AppDbContext db,
         IWeatherProvider weatherProvider,
         IConfiguration config,
         ILogger<WeatherRestockService> logger,
-        IDemandForecastClient? forecastClient = null)
+        IDemandForecastClient? forecastClient = null,
+        TimeProvider? timeProvider = null)
     {
         _db = db;
         _weatherProvider = weatherProvider;
         _config = config;
         _logger = logger;
         _forecastClient = forecastClient;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public async Task<WeatherInsightResponseDto> GetWeatherInsightsAsync(int days)
+    private DateTime GetVnToday()
     {
-        var setting = await _db.StoreSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == 1);
-        if (setting == null || !setting.Latitude.HasValue || !setting.Longitude.HasValue)
-        {
-            return new WeatherInsightResponseDto
-            {
-                LocationMissing = true,
-                WeatherAvailable = false
-            };
-        }
+        var utcNow = _timeProvider.GetUtcNow();
+        var vnDate = utcNow.ToOffset(TimeSpan.FromHours(7)).Date;
+        return DateTime.SpecifyKind(vnDate, DateTimeKind.Utc);
+    }
 
-        double lat = setting.Latitude.Value;
-        double lon = setting.Longitude.Value;
-        string sourceName = _config["Weather:Provider"] ?? "OpenMeteo";
-
-        // Check cache in WeatherDailies
-        var today = DateTime.UtcNow.Date;
+    private async Task<(IReadOnlyList<WeatherDayForecast> Forecasts, bool IsStale)> GetOrFetchForecastsAsync(
+        double lat, double lon, int days, string sourceName)
+    {
+        var todayVn = GetVnToday();
         var cachedRecords = await _db.WeatherDailies
-            .Where(w => w.Source == sourceName && w.Date >= today)
+            .Where(w => w.Source == sourceName && w.Date >= todayVn)
             .OrderBy(w => w.Date)
             .ToListAsync();
 
         bool needsFetch = true;
         bool isStale = false;
-        IReadOnlyList<WeatherDayForecast> forecasts = new List<WeatherDayForecast>();
+        var forecasts = new List<WeatherDayForecast>();
 
-        if (cachedRecords.Count > 0)
+        if (cachedRecords.Count >= days)
         {
-            var latestFetchedAt = cachedRecords.Max(w => w.FetchedAt);
-            if (DateTime.UtcNow - latestFetchedAt <= TimeSpan.FromHours(6))
+            bool hasAllDays = true;
+            for (int i = 0; i < days; i++)
             {
-                needsFetch = false;
-                forecasts = cachedRecords.Select(w => new WeatherDayForecast(w.Date, w.TempMax, w.TempMin, w.PrecipSum, w.GustMax)).ToList();
+                var expectedDate = todayVn.AddDays(i);
+                if (!cachedRecords.Any(w => w.Date >= expectedDate && w.Date < expectedDate.AddDays(1)))
+                {
+                    hasAllDays = false;
+                    break;
+                }
+            }
+
+            if (hasAllDays)
+            {
+                var latestFetchedAt = cachedRecords.Max(w => w.FetchedAt);
+                if (_timeProvider.GetUtcNow().UtcDateTime - latestFetchedAt <= TimeSpan.FromHours(6))
+                {
+                    needsFetch = false;
+                    forecasts = cachedRecords
+                        .Where(w => w.Date >= todayVn && w.Date < todayVn.AddDays(days))
+                        .Select(w => new WeatherDayForecast(w.Date, w.TempMax, w.TempMin, w.PrecipSum, w.GustMax))
+                        .OrderBy(f => f.Date)
+                        .ToList();
+                }
             }
         }
 
@@ -107,8 +149,7 @@ public class WeatherRestockService : IWeatherRestockService
                 var fresh = await _weatherProvider.GetDailyForecastAsync(lat, lon, Math.Max(days, 3));
                 if (fresh != null && fresh.Count > 0)
                 {
-                    forecasts = fresh;
-                    // Upsert into WeatherDailies
+                    forecasts = fresh.Take(days).ToList();
                     foreach (var f in fresh)
                     {
                         var fDateUtc = DateTime.SpecifyKind(f.Date.Date, DateTimeKind.Utc);
@@ -153,17 +194,12 @@ public class WeatherRestockService : IWeatherRestockService
                 }
                 else if (cachedRecords.Count > 0)
                 {
-                    // Fallback to stale
                     isStale = true;
-                    forecasts = cachedRecords.Select(w => new WeatherDayForecast(w.Date, w.TempMax, w.TempMin, w.PrecipSum, w.GustMax)).ToList();
-                }
-                else
-                {
-                    return new WeatherInsightResponseDto
-                    {
-                        LocationMissing = false,
-                        WeatherAvailable = false
-                    };
+                    forecasts = cachedRecords
+                        .Where(w => w.Date >= todayVn)
+                        .Select(w => new WeatherDayForecast(w.Date, w.TempMax, w.TempMin, w.PrecipSum, w.GustMax))
+                        .Take(days)
+                        .ToList();
                 }
             }
             catch (Exception ex)
@@ -172,17 +208,42 @@ public class WeatherRestockService : IWeatherRestockService
                 if (cachedRecords.Count > 0)
                 {
                     isStale = true;
-                    forecasts = cachedRecords.Select(w => new WeatherDayForecast(w.Date, w.TempMax, w.TempMin, w.PrecipSum, w.GustMax)).ToList();
-                }
-                else
-                {
-                    return new WeatherInsightResponseDto
-                    {
-                        LocationMissing = false,
-                        WeatherAvailable = false
-                    };
+                    forecasts = cachedRecords
+                        .Where(w => w.Date >= todayVn)
+                        .Select(w => new WeatherDayForecast(w.Date, w.TempMax, w.TempMin, w.PrecipSum, w.GustMax))
+                        .Take(days)
+                        .ToList();
                 }
             }
+        }
+
+        return (forecasts, isStale);
+    }
+
+    public async Task<WeatherInsightResponseDto> GetWeatherInsightsAsync(int days)
+    {
+        var setting = await _db.StoreSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == 1);
+        if (setting == null || !setting.Latitude.HasValue || !setting.Longitude.HasValue)
+        {
+            return new WeatherInsightResponseDto
+            {
+                LocationMissing = true,
+                WeatherAvailable = false
+            };
+        }
+
+        double lat = setting.Latitude.Value;
+        double lon = setting.Longitude.Value;
+        string sourceName = _config["Weather:Provider"] ?? "OpenMeteo";
+
+        var (forecasts, isStale) = await GetOrFetchForecastsAsync(lat, lon, days, sourceName);
+        if (forecasts.Count == 0)
+        {
+            return new WeatherInsightResponseDto
+            {
+                LocationMissing = false,
+                WeatherAvailable = false
+            };
         }
 
         // Thresholds from config
@@ -231,7 +292,7 @@ public class WeatherRestockService : IWeatherRestockService
         var categoryFactorsMap = new Dictionary<string, Dictionary<string, decimal>>(StringComparer.OrdinalIgnoreCase);
         foreach (var catChild in cfSection.GetChildren())
         {
-            var catName = catChild.Key;
+            var catNameKey = catChild.Key;
             var factors = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
             foreach (var fChild in catChild.GetChildren())
             {
@@ -240,12 +301,10 @@ public class WeatherRestockService : IWeatherRestockService
                     factors[fChild.Key] = val;
                 }
             }
-            categoryFactorsMap[catName] = factors;
+            categoryFactorsMap[catNameKey] = factors;
         }
 
-        var activeConditionNames = activeConditions.Select(c => c.Condition).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-                // A1-2: du bao LightGBM (neu ai-service dung duoc); nguoc lai giu cong thuc he so A1-1
+        // A1-2: du bao LightGBM
         IReadOnlyDictionary<int, decimal>? mlTotals = null;
         if (_forecastClient != null && days >= 1 && days <= 3)
         {
@@ -295,8 +354,8 @@ public class WeatherRestockService : IWeatherRestockService
 
         foreach (var catGroup in groupedByCat)
         {
-            string catName = catGroup.Key;
-            bool hasFactors = categoryFactorsMap.TryGetValue(catName, out var catFactors);
+            string catNameKey = catGroup.Key;
+            bool hasFactors = categoryFactorsMap.TryGetValue(catNameKey, out var catFactors);
 
             var catRecs = new List<RestockRecommendationDto>();
 
@@ -324,22 +383,21 @@ public class WeatherRestockService : IWeatherRestockService
                 {
                     bool usedMl = mlTotals != null && mlTotals.ContainsKey(prod.Id);
                     decimal needed = usedMl ? mlTotals![prod.Id] : dailyAvg * days * combinedFactor;
-                    decimal suggested = Math.Max(0m, Math.Ceiling(needed - prod.CurrentStock));
+                    decimal suggested = Math.Max(0m, Math.Ceiling(needed - Math.Max(0m, prod.CurrentStock)));
 
                     catRecs.Add(new RestockRecommendationDto
                     {
                         ProductId = prod.Id,
                         Name = prod.Name,
-                        CategoryName = catName,
+                        CategoryName = catNameKey,
                         Coefficient = Math.Round(combinedFactor, 2),
                         Reason = string.Join(", ", matchedReasons) + (usedMl ? " | dự báo LightGBM (dữ liệu mô phỏng)" : ""),
                         SuggestedQty = suggested,
-                        CurrentStock = prod.CurrentStock
+                        CurrentStock = Math.Max(0m, prod.CurrentStock)
                     });
                 }
             }
 
-            // Top 20 per category, sorted by SuggestedQty descending
             var topCatRecs = catRecs.OrderByDescending(r => r.SuggestedQty).ThenBy(r => r.ProductId).Take(20);
             recommendations.AddRange(topCatRecs);
         }
@@ -352,6 +410,222 @@ public class WeatherRestockService : IWeatherRestockService
             Source = sourceName,
             Conditions = conditionDtos,
             Recommendations = recommendations
+        };
+    }
+
+    public async Task<ProductWeatherHintResponseDto?> GetProductWeatherHintAsync(int productId, int days)
+    {
+        var setting = await _db.StoreSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == 1);
+        if (setting == null || !setting.Latitude.HasValue || !setting.Longitude.HasValue)
+        {
+            var pMissing = await _db.Products.Include(p => p.Units).ThenInclude(u => u.Unit).FirstOrDefaultAsync(p => p.Id == productId);
+            if (pMissing == null) return null;
+            string baseUnitMissing = pMissing.Units.FirstOrDefault(u => u.IsBase)?.Unit?.Name ?? "cái";
+            return new ProductWeatherHintResponseDto
+            {
+                ProductId = pMissing.Id,
+                ProductName = pMissing.Name,
+                Unit = baseUnitMissing,
+                Available = false,
+                UnavailableReason = "LocationMissing",
+                Days = days,
+                CurrentStock = Math.Max(0m, pMissing.CurrentStock),
+                SuggestedQty = 0m,
+                Source = "formula",
+                SourceNote = "Chưa cấu hình vị trí cửa hàng",
+                Reason = "Cửa hàng chưa cấu hình tọa độ vĩ độ/kinh độ."
+            };
+        }
+
+        double lat = setting.Latitude.Value;
+        double lon = setting.Longitude.Value;
+        string sourceName = _config["Weather:Provider"] ?? "OpenMeteo";
+
+        var (forecasts, isStale) = await GetOrFetchForecastsAsync(lat, lon, days, sourceName);
+
+        var product = await _db.Products
+            .Include(p => p.Category)
+            .Include(p => p.Units).ThenInclude(u => u.Unit)
+            .FirstOrDefaultAsync(p => p.Id == productId);
+
+        if (product == null) return null;
+
+        string baseUnit = product.Units.FirstOrDefault(u => u.IsBase)?.Unit?.Name ?? "cái";
+        decimal currentStock = Math.Max(0m, product.CurrentStock);
+
+        if (forecasts.Count == 0)
+        {
+            return new ProductWeatherHintResponseDto
+            {
+                ProductId = product.Id,
+                ProductName = product.Name,
+                Unit = baseUnit,
+                Available = false,
+                UnavailableReason = "WeatherUnavailable",
+                Days = days,
+                CurrentStock = currentStock,
+                SuggestedQty = 0m,
+                Source = "formula",
+                SourceNote = "Không lấy được dữ liệu thời tiết",
+                Reason = "Thời tiết tạm thời không khả dụng."
+            };
+        }
+
+        var tSection = _config.GetSection("Weather:Thresholds");
+        decimal rainPrecip = tSection.GetValue<decimal>("RainPrecipMm", 10.0m);
+        int prolongedRainDays = tSection.GetValue<int>("ProlongedRainDays", 3);
+        decimal stormGust = tSection.GetValue<decimal>("StormGustKmh", 60.0m);
+        decimal stormPrecip = tSection.GetValue<decimal>("StormPrecipMm", 30.0m);
+        decimal hotTemp = tSection.GetValue<decimal>("HotTempMax", 35.0m);
+        decimal coldTemp = tSection.GetValue<decimal>("ColdTempMin", 15.0m);
+
+        var evaluator = new WeatherConditionEvaluator(rainPrecip, prolongedRainDays, stormGust, stormPrecip, hotTemp, coldTemp);
+        var activeConditions = evaluator.Evaluate(forecasts);
+
+        var conditionDtos = activeConditions.Select(c => new WeatherConditionDto
+        {
+            Condition = c.Condition,
+            StartDate = c.StartDate.ToString("yyyy-MM-dd"),
+            Reason = c.Reason
+        }).ToList();
+
+        var weatherSummary = forecasts.Select(f => new WeatherSummaryDayDto
+        {
+            Date = f.Date.ToString("yyyy-MM-dd"),
+            TempMax = f.TempMax,
+            TempMin = f.TempMin,
+            PrecipSum = f.PrecipSum,
+            GustMax = f.GustMax
+        }).ToList();
+
+        var cutoffDate = DateTime.UtcNow.AddDays(-28);
+        var totalSold28Days = await _db.OrderItems
+            .Where(i => !i.Cancelled && i.ProductId == productId &&
+                        (i.Order.Status == OrderStatus.Completed || i.Order.Status == OrderStatus.PartiallyReturned) &&
+                        i.Order.CreatedAt >= cutoffDate)
+            .SumAsync(i => (decimal?)i.Qty) ?? 0m;
+
+        decimal dailyAvg = totalSold28Days / 28m;
+
+        var cfSection = _config.GetSection("Weather:CategoryFactors");
+        var categoryFactorsMap = new Dictionary<string, Dictionary<string, decimal>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var catChild in cfSection.GetChildren())
+        {
+            var catNameKey = catChild.Key;
+            var factors = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+            foreach (var fChild in catChild.GetChildren())
+            {
+                if (decimal.TryParse(fChild.Value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var val))
+                {
+                    factors[fChild.Key] = val;
+                }
+            }
+            categoryFactorsMap[catNameKey] = factors;
+        }
+
+        string productCategoryName = product.Category?.Name ?? "Khác";
+        decimal combinedFactor = 1.0m;
+        var matchedReasons = new List<string>();
+
+        if (categoryFactorsMap.TryGetValue(productCategoryName, out var catFactors) && catFactors != null)
+        {
+            foreach (var cond in activeConditions)
+            {
+                if (catFactors.TryGetValue(cond.Condition, out var fVal))
+                {
+                    combinedFactor *= fVal;
+                    matchedReasons.Add($"{cond.Condition} (x{fVal})");
+                }
+            }
+        }
+
+        combinedFactor = Math.Clamp(combinedFactor, 0.5m, 2.0m);
+
+        bool useAi = _forecastClient != null && days >= 1 && days <= 3;
+        decimal needed = 0m;
+        string source = "formula";
+        string sourceNote = "Sử dụng công thức hệ số quy tắc (days > 3 hoặc AI-service không khả dụng)";
+
+        if (useAi)
+        {
+            try
+            {
+                var localToday = DateTime.UtcNow.AddHours(7).Date;
+                var wanted = forecasts.Where(f => f.Date.Date >= localToday).OrderBy(f => f.Date).Take(days).ToList();
+                bool contiguous = wanted.Count == days &&
+                                  wanted.Select((f, i) => f.Date.Date == localToday.AddDays(i)).All(ok => ok);
+                if (contiguous)
+                {
+                    var fromUtc = localToday.AddDays(-35).AddHours(-7);
+                    var rows = await _db.OrderItems
+                        .Where(i => !i.Cancelled && i.ProductId == productId &&
+                                    (i.Order.Status == OrderStatus.Completed || i.Order.Status == OrderStatus.PartiallyReturned) &&
+                                    i.Order.CreatedAt >= fromUtc)
+                        .Select(i => new { i.OrderId, i.Order.CreatedAt, i.Qty })
+                        .ToListAsync();
+                    var dailySales = rows
+                        .GroupBy(r => r.CreatedAt.AddHours(7).Date)
+                        .ToDictionary(x => x.Key, x => x.Sum(r => r.Qty));
+
+                    var inputs = new[] { new ProductDemandInput(product.Id, productCategoryName, dailySales) };
+                    var mlTotals = await _forecastClient.ForecastTotalsAsync(wanted, inputs);
+                    if (mlTotals != null && mlTotals.ContainsKey(productId))
+                    {
+                        needed = mlTotals[productId];
+                        source = "ai";
+                        sourceNote = "Sử dụng dự báo AI LightGBM (ai-service)";
+                    }
+                }
+            }
+            catch
+            {
+                source = "formula";
+                sourceNote = "AI-service lỗi, fallback về công thức hệ số quy tắc";
+            }
+        }
+
+        if (source != "ai")
+        {
+            needed = dailyAvg * days * combinedFactor;
+        }
+
+        decimal suggestedQty = totalSold28Days == 0 ? 0m : Math.Max(0m, Math.Ceiling(needed - currentStock));
+
+        string dynamicReason;
+        if (totalSold28Days == 0)
+        {
+            dynamicReason = $"Sản phẩm chưa có lịch sử bán hàng trong 28 ngày qua, tồn kho hiện tại {currentStock} {baseUnit}, đề xuất nhập thêm 0 {baseUnit}.";
+        }
+        else if (matchedReasons.Count > 0)
+        {
+            dynamicReason = $"Thời tiết có các điều kiện: {string.Join(", ", matchedReasons)}; doanh số trung bình ngày {dailyAvg:N1}, tồn kho hiện tại {currentStock} {baseUnit}, đề xuất nhập thêm {suggestedQty} {baseUnit}.";
+        }
+        else
+        {
+            dynamicReason = $"Thời tiết bình thường, dựa trên doanh số trung bình ngày {dailyAvg:N1}, tồn kho hiện tại {currentStock} {baseUnit}, đề xuất nhập thêm {suggestedQty} {baseUnit}.";
+        }
+
+        if (source == "ai")
+        {
+            dynamicReason += " | dự báo LightGBM (AI)";
+        }
+
+        return new ProductWeatherHintResponseDto
+        {
+            ProductId = product.Id,
+            ProductName = product.Name,
+            Unit = baseUnit,
+            Available = true,
+            UnavailableReason = "None",
+            Days = days,
+            CurrentStock = currentStock,
+            SuggestedQty = suggestedQty,
+            Source = source,
+            SourceNote = sourceNote,
+            WeatherSummary = weatherSummary,
+            Conditions = conditionDtos,
+            Reason = dynamicReason,
+            Attribution = "Weather data by Open-Meteo.com (CC BY 4.0)"
         };
     }
 }

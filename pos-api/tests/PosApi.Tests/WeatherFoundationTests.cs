@@ -25,14 +25,6 @@ public class WeatherFoundationTests : IClassFixture<TestAppFactory>
         public override DateTimeOffset GetUtcNow() => _utcNow;
     }
 
-    // List of tests in WeatherFoundationTests.cs:
-    // 1. MockWeatherProvider_TimeProvider_ShiftsToVietnamDate (Line 29)
-    // 2. OpenMeteoUrl_ContainsTimezoneAndInvariantCulture (Line 40)
-    // 3. WeatherRestockService_ReturnsLocationMissing_WhenCoordsNull (Line 70)
-    // 4. MockWeatherProvider_CustomThresholds_TriggersCorrectly (Line 110)
-    // 5. MockWeatherProvider_MixedScenario_CustomThresholds_HasRainHotStorm (Line 150)
-    // 6. MockWeatherProvider_DI_ActivatorUtilities_WorksWithoutAmbiguity (Line 180)
-
     [Fact]
     public async Task MockWeatherProvider_TimeProvider_ShiftsToVietnamDate()
     {
@@ -204,6 +196,132 @@ public class WeatherFoundationTests : IClassFixture<TestAppFactory>
         var results = evaluator.Evaluate(forecast);
 
         Assert.Contains(results, r => r.Condition == "Hot");
+    }
+
+    [Fact]
+    public async Task Cache_TomorrowStart_CallsProvider()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var strategy = db.Database.CreateExecutionStrategy();
+
+        await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+
+            var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 18, 30, 0, TimeSpan.Zero));
+            var tomorrow = new DateTime(2026, 12, 12, 0, 0, 0, DateTimeKind.Utc);
+            for (int i = 0; i < 3; i++)
+            {
+                db.WeatherDailies.Add(new WeatherDaily
+                {
+                    Date = tomorrow.AddDays(i),
+                    Kind = "Forecast",
+                    TempMax = 35m,
+                    TempMin = 25m,
+                    PrecipSum = 0m,
+                    GustMax = 10m,
+                    Source = "TestCacheTomorrow",
+                    FetchedAt = fakeTime.GetUtcNow().UtcDateTime
+                });
+            }
+            await db.SaveChangesAsync();
+
+            var setting = await db.StoreSettings.FirstAsync(s => s.Id == 1);
+            setting.Latitude = 10.76;
+            setting.Longitude = 106.66;
+            await db.SaveChangesAsync();
+
+            var callCount = 0;
+            var mockWeather = new TrackingWeatherProvider(days =>
+            {
+                callCount++;
+                return Enumerable.Range(0, days)
+                    .Select(i => new WeatherDayForecast(new DateTime(2026, 12, 11).AddDays(i), 35m, 25m, 0m, 10m))
+                    .ToList();
+            });
+
+            var inMemory = new Dictionary<string, string?>
+            {
+                ["Weather:Provider"] = "TestCacheTomorrow"
+            };
+            var config = new ConfigurationBuilder()
+                .AddConfiguration(scope.ServiceProvider.GetRequiredService<IConfiguration>())
+                .AddInMemoryCollection(inMemory)
+                .Build();
+
+            var service = new WeatherRestockService(db, mockWeather, config, NullLogger<WeatherRestockService>.Instance, null, fakeTime);
+
+            await service.GetWeatherInsightsAsync(3);
+            Assert.Equal(1, callCount);
+        });
+    }
+
+    [Fact]
+    public async Task Cache_TodayStartFresh_DoesNotCallProvider()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var strategy = db.Database.CreateExecutionStrategy();
+
+        await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+
+            var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 18, 30, 0, TimeSpan.Zero));
+            var todayVn = new DateTime(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc);
+            for (int i = 0; i < 3; i++)
+            {
+                db.WeatherDailies.Add(new WeatherDaily
+                {
+                    Date = todayVn.AddDays(i),
+                    Kind = "Forecast",
+                    TempMax = 35m,
+                    TempMin = 25m,
+                    PrecipSum = 0m,
+                    GustMax = 10m,
+                    Source = "TestCacheToday",
+                    FetchedAt = fakeTime.GetUtcNow().UtcDateTime
+                });
+            }
+            await db.SaveChangesAsync();
+
+            var setting = await db.StoreSettings.FirstAsync(s => s.Id == 1);
+            setting.Latitude = 10.76;
+            setting.Longitude = 106.66;
+            await db.SaveChangesAsync();
+
+            var callCount = 0;
+            var mockWeather = new TrackingWeatherProvider(days =>
+            {
+                callCount++;
+                return Enumerable.Range(0, days)
+                    .Select(i => new WeatherDayForecast(todayVn.AddDays(i), 35m, 25m, 0m, 10m))
+                    .ToList();
+            });
+
+            var inMemory = new Dictionary<string, string?>
+            {
+                ["Weather:Provider"] = "TestCacheToday"
+            };
+            var config = new ConfigurationBuilder()
+                .AddConfiguration(scope.ServiceProvider.GetRequiredService<IConfiguration>())
+                .AddInMemoryCollection(inMemory)
+                .Build();
+
+            var service = new WeatherRestockService(db, mockWeather, config, NullLogger<WeatherRestockService>.Instance, null, fakeTime);
+
+            await service.GetWeatherInsightsAsync(3);
+            Assert.Equal(0, callCount);
+        });
+    }
+
+    private class TrackingWeatherProvider : IWeatherProvider
+    {
+        private readonly Func<int, IReadOnlyList<WeatherDayForecast>> _func;
+        public TrackingWeatherProvider(Func<int, IReadOnlyList<WeatherDayForecast>> func) => _func = func;
+        public Task<IReadOnlyList<WeatherDayForecast>> GetDailyForecastAsync(double lat, double lon, int days, CancellationToken ct = default)
+            => Task.FromResult(_func(days));
     }
 
     private class FakeHttpMessageHandler : HttpMessageHandler

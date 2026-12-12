@@ -188,7 +188,7 @@ public class SettingsController : ControllerBase
 
         if (latChanged || lonChanged)
         {
-            var todayVn = DateTime.UtcNow.AddHours(7).Date;
+            var todayVn = VnTime.StartOfVnDayUtc(DateTime.UtcNow);
             var oldForecasts = await _db.WeatherDailies
                 .Where(w => w.Kind == "Forecast" && w.Date >= todayVn)
                 .ToListAsync();

@@ -345,25 +345,32 @@ public class ProductWeatherHintTests : IClassFixture<TestAppFactory>
             prodId = prod.Id;
         }
 
-        var client = customFactory.CreateClient();
-        var ticketService = customFactory.Services.GetRequiredService<ITicketService>();
-        using (var scope = customFactory.Services.CreateScope())
+        try
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var user = db.Users.First(u => u.Role == UserRole.Manager);
-            var token = ticketService.IssueAccessToken(user);
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            var client = customFactory.CreateClient();
+            var ticketService = customFactory.Services.GetRequiredService<ITicketService>();
+            using (var scope = customFactory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var user = db.Users.First(u => u.Role == UserRole.Manager);
+                var token = ticketService.IssueAccessToken(user);
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
+
+            var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/{prodId}?days=3");
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+            var hint = await resp.Content.ReadFromJsonAsync<ProductWeatherHintResponseDto>();
+            Assert.NotNull(hint);
+            Assert.True(hint.Available);
+            Assert.Equal("None", hint.UnavailableReason);
+            Assert.Contains(hint.Conditions, c => c.Condition == "Storm");
+            Assert.Contains("Storm", hint.Reason);
         }
-
-        var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/{prodId}?days=3");
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-
-        var hint = await resp.Content.ReadFromJsonAsync<ProductWeatherHintResponseDto>();
-        Assert.NotNull(hint);
-        Assert.True(hint.Available);
-        Assert.Equal("None", hint.UnavailableReason);
-        Assert.Contains(hint.Conditions, c => c.Condition == "Storm");
-        Assert.Contains("Storm", hint.Reason);
+        finally
+        {
+            await ClearWeatherCacheAsync();
+        }
     }
 
     [Fact]
@@ -421,25 +428,32 @@ public class ProductWeatherHintTests : IClassFixture<TestAppFactory>
             prodId = prod.Id;
         }
 
-        var client = customFactory.CreateClient();
-        var ticketService = customFactory.Services.GetRequiredService<ITicketService>();
-        using (var scope = customFactory.Services.CreateScope())
+        try
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var user = db.Users.First(u => u.Role == UserRole.Manager);
-            var token = ticketService.IssueAccessToken(user);
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            var client = customFactory.CreateClient();
+            var ticketService = customFactory.Services.GetRequiredService<ITicketService>();
+            using (var scope = customFactory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var user = db.Users.First(u => u.Role == UserRole.Manager);
+                var token = ticketService.IssueAccessToken(user);
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
+
+            var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/{prodId}?days=3");
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+            var hint = await resp.Content.ReadFromJsonAsync<ProductWeatherHintResponseDto>();
+            Assert.NotNull(hint);
+            Assert.True(hint.Available);
+            Assert.Equal("None", hint.UnavailableReason);
+            Assert.Contains(hint.Conditions, c => c.Condition == "Hot");
+            Assert.Contains("37.0°C", hint.Conditions.First(c => c.Condition == "Hot").Reason);
         }
-
-        var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/{prodId}?days=3");
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-
-        var hint = await resp.Content.ReadFromJsonAsync<ProductWeatherHintResponseDto>();
-        Assert.NotNull(hint);
-        Assert.True(hint.Available);
-        Assert.Equal("None", hint.UnavailableReason);
-        Assert.Contains(hint.Conditions, c => c.Condition == "Hot");
-        Assert.Contains("37.0°C", hint.Conditions.First(c => c.Condition == "Hot").Reason);
+        finally
+        {
+            await ClearWeatherCacheAsync();
+        }
     }
 
     [Fact]
@@ -497,24 +511,39 @@ public class ProductWeatherHintTests : IClassFixture<TestAppFactory>
             prodId = prod.Id;
         }
 
-        var client = customFactory.CreateClient();
-        var ticketService = customFactory.Services.GetRequiredService<ITicketService>();
-        using (var scope = customFactory.Services.CreateScope())
+        try
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var user = db.Users.First(u => u.Role == UserRole.Manager);
-            var token = ticketService.IssueAccessToken(user);
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            var client = customFactory.CreateClient();
+            var ticketService = customFactory.Services.GetRequiredService<ITicketService>();
+            using (var scope = customFactory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var user = db.Users.First(u => u.Role == UserRole.Manager);
+                var token = ticketService.IssueAccessToken(user);
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
+
+            var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/{prodId}?days=3");
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+            var hint = await resp.Content.ReadFromJsonAsync<ProductWeatherHintResponseDto>();
+            Assert.NotNull(hint);
+            Assert.True(hint.Available);
+            Assert.Equal("None", hint.UnavailableReason);
+            Assert.Empty(hint.Conditions);
+            Assert.Contains("Thời tiết bình thường", hint.Reason);
         }
-
-        var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/{prodId}?days=3");
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-
-        var hint = await resp.Content.ReadFromJsonAsync<ProductWeatherHintResponseDto>();
-        Assert.NotNull(hint);
-        Assert.True(hint.Available);
-        Assert.Equal("None", hint.UnavailableReason);
-        Assert.Empty(hint.Conditions);
-        Assert.Contains("Thời tiết bình thường", hint.Reason);
+        finally
+        {
+            await ClearWeatherCacheAsync();
+        }
+    }
+    
+    private async Task ClearWeatherCacheAsync()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.WeatherDailies.RemoveRange(await db.WeatherDailies.ToListAsync());
+        await db.SaveChangesAsync();
     }
 }

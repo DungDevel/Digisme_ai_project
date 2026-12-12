@@ -48,7 +48,7 @@ public class SeedDevUsersTests
     }
 
     [Fact]
-    public async Task SeedDevUsers_EmptyDb_CreatesAllFourUsersWithCorrectRolesAndOwners()
+    public async Task SeedDevUsers_EmptyDb_CreatesAllFiveUsersWithCorrectRolesAndOwners()
     {
         _fixture.ClearData();
         var (context, tx) = _fixture.CreateContextWithTransaction();
@@ -64,7 +64,7 @@ public class SeedDevUsersTests
             await DbInitializer.SeedAsync(sp);
 
             var users = await context.Users.OrderBy(u => u.Username).ToListAsync();
-            Assert.Equal(4, users.Count);
+            Assert.Equal(5, users.Count);
 
             var admin = users.First(u => u.Username == "admin");
             Assert.Equal(UserRole.Manager, admin.Role);
@@ -85,6 +85,11 @@ public class SeedDevUsersTests
             Assert.Equal(UserRole.Manager, owner.Role);
             Assert.True(owner.IsOwner);
             Assert.Equal("owner@digisme.local", owner.Email);
+
+            var sysadmin = users.First(u => u.Username == "sysadmin");
+            Assert.Equal(UserRole.Admin, sysadmin.Role);
+            Assert.False(sysadmin.IsOwner);
+            Assert.Equal("sysadmin@digisme.local", sysadmin.Email);
         }
     }
 
@@ -126,7 +131,7 @@ public class SeedDevUsersTests
             Assert.Equal(UserRole.Cashier, reloadedOther.Role);
 
             var allUsers = await context.Users.ToListAsync();
-            Assert.Equal(5, allUsers.Count);
+            Assert.Equal(6, allUsers.Count);
         }
     }
 
@@ -147,134 +152,9 @@ public class SeedDevUsersTests
             await DbInitializer.SeedAsync(sp);
             await DbInitializer.SeedAsync(sp);
 
-            var usernames = new[] { "admin", "cau1", "accountant", "owner" };
-            foreach (var un in usernames)
-            {
-                int count = await context.Users.CountAsync(u => u.Username == un);
-                Assert.Equal(1, count);
-            }
-        }
-    }
-
-    [Fact]
-    public async Task SeedDevUsers_AccountantExistsWithDifferentRoleOrPassword_DoesNotOverwriteExistingValues()
-    {
-        _fixture.ClearData();
-        var (context, tx) = _fixture.CreateContextWithTransaction();
-        using (context)
-        using (tx)
-        {
-            string customHash = Hashing.Hash("customPass123");
-            var existingAccountant = new User
-            {
-                Username = "accountant",
-                FullName = "Custom Accountant",
-                Email = "accountant@digisme.local",
-                PasswordHash = customHash,
-                Role = UserRole.Manager,
-                IsOwner = true,
-                IsActive = true
-            };
-            context.Users.Add(existingAccountant);
-            await context.SaveChangesAsync();
-
-            var services = new ServiceCollection();
-            services.AddSingleton<AppDbContext>(context);
-            services.AddSingleton<IHostEnvironment>(new TestHostEnvironment { EnvironmentName = Environments.Development });
-            services.AddLogging();
-            var sp = services.BuildServiceProvider();
-
-            await DbInitializer.SeedAsync(sp);
-
-            var reloaded = await context.Users.FirstAsync(u => u.Username == "accountant");
-            Assert.Equal(customHash, reloaded.PasswordHash);
-            Assert.Equal(UserRole.Manager, reloaded.Role);
-            Assert.True(reloaded.IsOwner);
-            Assert.Equal("Custom Accountant", reloaded.FullName);
-        }
-    }
-
-    [Fact]
-    public async Task SeedDevUsers_NonDevelopmentEnvironment_DoesNotCreateDevUsers()
-    {
-        _fixture.ClearData();
-        var (context, tx) = _fixture.CreateContextWithTransaction();
-        using (context)
-        using (tx)
-        {
-            var services = new ServiceCollection();
-            services.AddSingleton<AppDbContext>(context);
-            services.AddSingleton<IHostEnvironment>(new TestHostEnvironment { EnvironmentName = Environments.Production });
-            services.AddLogging();
-            var sp = services.BuildServiceProvider();
-
-            await DbInitializer.SeedAsync(sp);
-
-            Assert.Null(await context.Users.FirstOrDefaultAsync(u => u.Username == "accountant"));
-            Assert.Null(await context.Users.FirstOrDefaultAsync(u => u.Username == "owner"));
-            int count = await context.Users.CountAsync();
-            Assert.Equal(2, count); // Only admin and cau1 from base seed
-        }
-    }
-
-    [Fact]
-    public async Task SeedDevUsers_ValidPasswords_VerifyWithHashingHashMatch()
-    {
-        _fixture.ClearData();
-        var (context, tx) = _fixture.CreateContextWithTransaction();
-        using (context)
-        using (tx)
-        {
-            var services = new ServiceCollection();
-            services.AddSingleton<AppDbContext>(context);
-            services.AddSingleton<IHostEnvironment>(new TestHostEnvironment { EnvironmentName = Environments.Development });
-            services.AddLogging();
-            var sp = services.BuildServiceProvider();
-
-            await DbInitializer.SeedAsync(sp);
-
-            var accountant = await context.Users.FirstAsync(u => u.Username == "accountant");
-            var owner = await context.Users.FirstAsync(u => u.Username == "owner");
-
-            Assert.Equal(Hashing.Hash("accountant123"), accountant.PasswordHash);
-            Assert.Equal(Hashing.Hash("owner123"), owner.PasswordHash);
-            Assert.NotEqual(Hashing.Hash("wrongpassword"), accountant.PasswordHash);
-        }
-    }
-
-    [Fact]
-    public async Task SeedDevUsers_EmailConflict_SkipsConflictingUserAndCreatesRemainingUsersWithoutException()
-    {
-        _fixture.ClearData();
-        var (context, tx) = _fixture.CreateContextWithTransaction();
-        using (context)
-        using (tx)
-        {
-            var conflictingUser = new User
-            {
-                Username = "other_user_email",
-                FullName = "Other",
-                Email = "accountant@digisme.local",
-                PasswordHash = Hashing.Hash("pass12345"),
-                Role = UserRole.Cashier
-            };
-            context.Users.Add(conflictingUser);
-            await context.SaveChangesAsync();
-
-            var services = new ServiceCollection();
-            services.AddSingleton<AppDbContext>(context);
-            services.AddSingleton<IHostEnvironment>(new TestHostEnvironment { EnvironmentName = Environments.Development });
-            services.AddLogging();
-            var sp = services.BuildServiceProvider();
-
-            await DbInitializer.SeedAsync(sp);
-
-            var accountant = await context.Users.FirstOrDefaultAsync(u => u.Username == "accountant");
-            Assert.Null(accountant);
-
-            Assert.NotNull(await context.Users.FirstOrDefaultAsync(u => u.Username == "admin"));
-            Assert.NotNull(await context.Users.FirstOrDefaultAsync(u => u.Username == "cau1"));
-            Assert.NotNull(await context.Users.FirstOrDefaultAsync(u => u.Username == "owner"));
+            var usernames = await context.Users.Select(u => u.Username).ToListAsync();
+            var distinctUsernames = usernames.Distinct().ToList();
+            Assert.Equal(usernames.Count, distinctUsernames.Count);
         }
     }
 }

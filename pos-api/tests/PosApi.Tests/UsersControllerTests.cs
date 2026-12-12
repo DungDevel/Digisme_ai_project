@@ -67,29 +67,29 @@ public class UsersControllerTests : IClassFixture<TestAppFactory>
     }
 
     [Fact]
-    public async Task NonOwner_Manager_Post_Users_Returns_Forbidden()
+    public async Task Manager_Post_Users_Returns_Forbidden()
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Data.AppDbContext>();
         var idsBefore = await db.Users.Select(u => u.Id).ToListAsync();
 
-        var nonOwnerMgr = new User
+        var mgrUser = new User
         {
-            Username = "nonowner_mgr_" + Guid.NewGuid().ToString("N").Substring(0, 4),
-            FullName = "Non Owner Mgr",
+            Username = "mgr_" + Guid.NewGuid().ToString("N").Substring(0, 4),
+            FullName = "Mgr User",
             Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com",
             PasswordHash = Hashing.Hash("Password123"),
             Role = UserRole.Manager,
-            IsOwner = false
+            IsOwner = true
         };
-        db.Users.Add(nonOwnerMgr);
+        db.Users.Add(mgrUser);
         await db.SaveChangesAsync();
 
         try
         {
             var client = _factory.CreateClient();
             var ticketService = _factory.Services.GetRequiredService<ITicketService>();
-            var token = ticketService.IssueAccessToken(nonOwnerMgr);
+            var token = ticketService.IssueAccessToken(mgrUser);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
             var resp = await client.PostAsJsonAsync("/api/v1/users", new
@@ -130,29 +130,29 @@ public class UsersControllerTests : IClassFixture<TestAppFactory>
     }
 
     [Fact]
-    public async Task Owner_Creates_Accountant_And_Validates_RoundTrip()
+    public async Task Admin_Creates_Accountant_And_Validates_RoundTrip()
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Data.AppDbContext>();
         var idsBefore = await db.Users.Select(u => u.Id).ToListAsync();
 
-        var ownerUser = new User
+        var adminUser = new User
         {
-            Username = "owner_test_" + Guid.NewGuid().ToString("N").Substring(0, 4),
-            FullName = "Owner Test",
+            Username = "admin_test_" + Guid.NewGuid().ToString("N").Substring(0, 4),
+            FullName = "Admin Test",
             Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com",
             PasswordHash = Hashing.Hash("Password123"),
-            Role = UserRole.Manager,
-            IsOwner = true
+            Role = UserRole.Admin,
+            IsOwner = false
         };
-        db.Users.Add(ownerUser);
+        db.Users.Add(adminUser);
         await db.SaveChangesAsync();
 
         try
         {
             var client = _factory.CreateClient();
             var ticketService = _factory.Services.GetRequiredService<ITicketService>();
-            var token = ticketService.IssueAccessToken(ownerUser);
+            var token = ticketService.IssueAccessToken(adminUser);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
             string accUsername = "acc_created_" + Guid.NewGuid().ToString("N").Substring(0, 4);
@@ -192,29 +192,29 @@ public class UsersControllerTests : IClassFixture<TestAppFactory>
     }
 
     [Fact]
-    public async Task Owner_Creates_Cashier_And_Manager()
+    public async Task Admin_Creates_Cashier_And_Manager()
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Data.AppDbContext>();
         var idsBefore = await db.Users.Select(u => u.Id).ToListAsync();
 
-        var ownerUser = new User
+        var adminUser = new User
         {
-            Username = "owner_cm_" + Guid.NewGuid().ToString("N").Substring(0, 4),
-            FullName = "Owner CM",
+            Username = "admin_cm_" + Guid.NewGuid().ToString("N").Substring(0, 4),
+            FullName = "Admin CM",
             Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com",
             PasswordHash = Hashing.Hash("Password123"),
-            Role = UserRole.Manager,
-            IsOwner = true
+            Role = UserRole.Admin,
+            IsOwner = false
         };
-        db.Users.Add(ownerUser);
+        db.Users.Add(adminUser);
         await db.SaveChangesAsync();
 
         try
         {
             var client = _factory.CreateClient();
             var ticketService = _factory.Services.GetRequiredService<ITicketService>();
-            var token = ticketService.IssueAccessToken(ownerUser);
+            var token = ticketService.IssueAccessToken(adminUser);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
             // Create Cashier
@@ -260,29 +260,29 @@ public class UsersControllerTests : IClassFixture<TestAppFactory>
     }
 
     [Fact]
-    public async Task Owner_Validation_Errors()
+    public async Task Admin_Validation_Errors()
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Data.AppDbContext>();
         var idsBefore = await db.Users.Select(u => u.Id).ToListAsync();
 
-        var ownerUser = new User
+        var adminUser = new User
         {
-            Username = "owner_val_" + Guid.NewGuid().ToString("N").Substring(0, 4),
-            FullName = "Owner Val",
+            Username = "admin_val_" + Guid.NewGuid().ToString("N").Substring(0, 4),
+            FullName = "Admin Val",
             Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com",
             PasswordHash = Hashing.Hash("Password123"),
-            Role = UserRole.Manager,
-            IsOwner = true
+            Role = UserRole.Admin,
+            IsOwner = false
         };
-        db.Users.Add(ownerUser);
+        db.Users.Add(adminUser);
         await db.SaveChangesAsync();
 
         try
         {
             var client = _factory.CreateClient();
             var ticketService = _factory.Services.GetRequiredService<ITicketService>();
-            var token = ticketService.IssueAccessToken(ownerUser);
+            var token = ticketService.IssueAccessToken(adminUser);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
             // Invalid Role (e.g. 99)

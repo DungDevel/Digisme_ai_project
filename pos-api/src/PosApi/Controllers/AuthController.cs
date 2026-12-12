@@ -25,7 +25,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("register")]
-    [Authorize(Policy = "OwnerOnly")]
+    [Authorize(Policy = "AdminOnly")]
     [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Register([FromBody] RegisterRequest req)
@@ -40,7 +40,6 @@ public class AuthController : ControllerBase
         if (await _db.Users.AnyAsync(u => u.Email == req.Email))
             return BadRequest(new { error = "Email đã được đăng ký" });
 
-        // Phase 0: mọi tài khoản tự đăng ký là Cashier; Manager do admin tạo trong DB/seed
         var user = new User
         {
             Username = req.Username,
@@ -50,6 +49,11 @@ public class AuthController : ControllerBase
             Role = UserRole.Cashier
         };
         _db.Users.Add(user);
+
+        var currentUserIdStr = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        int? currentUserId = int.TryParse(currentUserIdStr, out int cuid) ? cuid : null;
+        PosLogService.Write(_db, "USER_CREATED", currentUserId, "User", user.Username, new { user.Username, user.Role });
+
         await _db.SaveChangesAsync();
 
         return CreatedAtAction(nameof(Register), new { }, ToAuthResponse(user));
@@ -63,7 +67,14 @@ public class AuthController : ControllerBase
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Username == req.Username);
         if (user is null || !user.IsActive || user.PasswordHash != Hashing.Hash(req.Password))
+        {
+            PosLogService.Write(_db, "LOGIN_FAILED", null, "User", req.Username, new { reason = user == null ? "not_found" : (!user.IsActive ? "inactive" : "invalid_password") });
+            await _db.SaveChangesAsync();
             return Unauthorized(new { error = "Sai tên đăng nhập hoặc mật khẩu" });
+        }
+
+        PosLogService.Write(_db, "LOGIN_SUCCESS", user.Id, "User", user.Id.ToString(), new { user.Username, user.Role });
+        await _db.SaveChangesAsync();
 
         return Ok(ToAuthResponse(user));
     }

@@ -100,7 +100,7 @@ public class AccessMatrixTests : IClassFixture<TestAppFactory>
             matrixRows.Add((httpMethod, route, canAnon, canCashier, canManager, canOwner, canAccountant, canAdmin, note));
         }
 
-        Assert.Equal(158, matrixRows.Count);
+        Assert.Equal(159, matrixRows.Count);
 
         var baselinePath = FindBaselinePath();
         bool updateBaseline = Environment.GetEnvironmentVariable("UPDATE_ACCESS_BASELINE") == "1";

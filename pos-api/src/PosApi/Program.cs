@@ -77,6 +77,12 @@ builder.Services.AddHttpClient("AiForecastClient", client =>
 });
 builder.Services.AddScoped<IDemandForecastClient, DemandForecastClient>();
 
+builder.Services.AddHttpClient("AiCopilotClient", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
+builder.Services.AddScoped<ICopilotClient, CopilotClient>();
+
 builder.Services.AddHttpClient("SePay", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(10);

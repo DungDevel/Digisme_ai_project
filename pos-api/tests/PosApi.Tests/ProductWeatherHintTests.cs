@@ -365,4 +365,80 @@ public class ProductWeatherHintTests : IClassFixture<TestAppFactory>
         Assert.Contains(hint.Conditions, c => c.Condition == "Storm");
         Assert.Contains("Storm", hint.Reason);
     }
+
+    [Fact]
+    public async Task Hint_HeatScenario_ReturnsHeatHint()
+    {
+        int prodId;
+        var customFactory = _factory.WithWebHostBuilder(b => b.UseSetting("Weather:MockScenario", "Heat"));
+        using (var scope = customFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            // Xóa cache WeatherDailies: dữ liệu dự báo của test khác (kịch bản Default) còn trong DB dùng chung.
+            db.WeatherDailies.RemoveRange(await db.WeatherDailies.ToListAsync());
+            await db.SaveChangesAsync();
+
+            var setting = await db.StoreSettings.FirstAsync(s => s.Id == 1);
+            setting.Latitude = 10.76;
+            setting.Longitude = 106.66;
+            await db.SaveChangesAsync();
+
+            var cat = await db.Categories.FirstAsync(c => c.Name == "Thực phẩm khô");
+            var prod = db.Products.Add(new Product
+            {
+                Name = "Gạo Heat Test " + Guid.NewGuid().ToString("N")[..6],
+                Barcode = "HEAT" + Random.Shared.Next(100000, 999999),
+                CategoryId = cat.Id,
+                CostPrice = 10000m,
+                RetailPrice = 20000m,
+                CurrentStock = 5m,
+                IsActive = true
+            }).Entity;
+            await db.SaveChangesAsync();
+
+            var order = db.Orders.Add(new Order
+            {
+                Code = "ORD-HEAT-" + Random.Shared.Next(1000, 9999),
+                CashierId = 1,
+                Subtotal = 100000m,
+                Total = 100000m,
+                PaidAmount = 100000m,
+                Status = OrderStatus.Completed,
+                CreatedAt = DateTime.UtcNow.AddDays(-5)
+            }).Entity;
+            await db.SaveChangesAsync();
+
+            db.OrderItems.Add(new OrderItem
+            {
+                OrderId = order.Id,
+                ProductId = prod.Id,
+                Qty = 10m,
+                UnitPrice = 10000m,
+                Total = 100000m,
+                Cancelled = false
+            });
+            await db.SaveChangesAsync();
+            prodId = prod.Id;
+        }
+
+        var client = customFactory.CreateClient();
+        var ticketService = customFactory.Services.GetRequiredService<ITicketService>();
+        using (var scope = customFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = db.Users.First(u => u.Role == UserRole.Manager);
+            var token = ticketService.IssueAccessToken(user);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+
+        var resp = await client.GetAsync($"/api/v1/restock/weather-insights/products/{prodId}?days=3");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var hint = await resp.Content.ReadFromJsonAsync<ProductWeatherHintResponseDto>();
+        Assert.NotNull(hint);
+        Assert.True(hint.Available);
+        Assert.Equal("None", hint.UnavailableReason);
+        Assert.Contains(hint.Conditions, c => c.Condition == "Hot");
+        Assert.Contains("37.0°C", hint.Conditions.First(c => c.Condition == "Hot").Reason);
+    }
 }

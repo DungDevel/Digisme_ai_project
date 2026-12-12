@@ -1,3 +1,5 @@
+import os
+os.environ["INTERNAL_TOKEN"] = "test-token"
 import datetime as dt
 import json
 from pathlib import Path

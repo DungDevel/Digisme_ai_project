@@ -1,13 +1,16 @@
 import os
-os.environ.setdefault("INTERNAL_TOKEN", "test-token")
+os.environ["INTERNAL_TOKEN"] = "test-token"
 
 from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
-from app.main import app
 from app.config import settings
+settings.internal_token = "test-token"
+
+from app.main import app
 
 client = TestClient(app)
+AUTH = {"Authorization": "Bearer test-token"}
 
 
 def test_health_no_token():
@@ -62,26 +65,22 @@ def test_invoices_extract_mock_enabled():
     settings.ai_mock_enabled = False
 
 
-def test_copilot_ask_no_llm_no_mock():
-    settings.ai_mock_enabled = False
-    settings.llm_api_key = ""
+def test_copilot_ask_unauthorized():
     response = client.post(
         "/api/v1/ai/copilot/ask",
-        json={"question": "Doanh thu hôm nay bao nhiêu?"}
+        json={"question": "Doanh thu hôm nay bao nhiêu?"},
+        headers={"Authorization": "Bearer wrong-token"}
     )
-    assert response.status_code == 503
-    assert "LLM chua duoc cau hinh" in response.json().get("detail", "")
+    assert response.status_code == 401
 
 
-def test_copilot_ask_mock_enabled():
-    settings.ai_mock_enabled = True
-    settings.llm_api_key = ""
+def test_copilot_ask_rules_engine():
     response = client.post(
         "/api/v1/ai/copilot/ask",
-        json={"question": "Doanh thu hôm nay bao nhiêu?"}
+        json={"question": "Doanh thu hôm nay bao nhiêu?"},
+        headers=AUTH
     )
     assert response.status_code == 200
     data = response.json()
-    assert data["engine"] == "mock"
+    assert data["engine"] == "rules"
     assert "answer" in data
-    settings.ai_mock_enabled = False

@@ -8,6 +8,28 @@ namespace PosApi.Data;
 /// Chạy sau khi migrate: tạo users demo + 200 sản phẩm giả + surcharges + customer mẫu.
 public static class DbInitializer
 {
+    private static string? GetAdminPassword(IServiceProvider sp, ILogger log)
+    {
+        string? adminPass = Environment.GetEnvironmentVariable("DIGISME_ADMIN_PASSWORD");
+        var env = sp.GetService<IHostEnvironment>();
+        bool isDevOrTest = env != null && (env.IsDevelopment() || env.EnvironmentName == "Test" || env.IsEnvironment("Test"));
+
+        if (string.IsNullOrEmpty(adminPass))
+        {
+            if (isDevOrTest)
+            {
+                log.LogWarning("DIGISME_ADMIN_PASSWORD environment variable is not set in Development/Test environment; using default fallback password.");
+                return "AdminPass123!";
+            }
+            else
+            {
+                log.LogWarning("DIGISME_ADMIN_PASSWORD environment variable is missing in Production! Skipping seeding sysadmin user.");
+                return null;
+            }
+        }
+        return adminPass;
+    }
+
     public static async Task SeedAsync(IServiceProvider sp)
     {
         var db = sp.GetRequiredService<AppDbContext>();
@@ -16,11 +38,21 @@ public static class DbInitializer
         // ── Users ──
         if (!await db.Users.AnyAsync())
         {
-            db.Users.AddRange(
+            var usersToAdd = new List<User>
+            {
                 new User { Username = "admin", FullName = "Quản Lý", Email = "admin@digisme.local", PasswordHash = Hashing.Hash("admin123"), Role = UserRole.Manager, IsOwner = true },
-                new User { Username = "cau1", FullName = "Cẩm Tú", Email = "cau1@digisme.local", PasswordHash = Hashing.Hash("cau11234"), Role = UserRole.Cashier });
+                new User { Username = "cau1", FullName = "Cẩm Tú", Email = "cau1@digisme.local", PasswordHash = Hashing.Hash("cau11234"), Role = UserRole.Cashier }
+            };
+
+            string? adminPass = GetAdminPassword(sp, log);
+            if (!string.IsNullOrEmpty(adminPass))
+            {
+                usersToAdd.Add(new User { Username = "sysadmin", FullName = "Hệ Thống Admin", Email = "sysadmin@digisme.local", PasswordHash = Hashing.Hash(adminPass), Role = UserRole.Admin, IsOwner = false });
+            }
+
+            db.Users.AddRange(usersToAdd);
             await db.SaveChangesAsync();
-            log.LogInformation("Seeded users: admin/admin123 (Manager, Owner), cau1/cau11234 (Cashier)");
+            log.LogInformation("Seeded initial users.");
         }
         else
         {
@@ -191,12 +223,20 @@ public static class DbInitializer
 
     public static async Task SeedDevUsersAsync(AppDbContext db, ILogger log)
     {
+        string? adminPass = Environment.GetEnvironmentVariable("DIGISME_ADMIN_PASSWORD");
+        if (string.IsNullOrEmpty(adminPass))
+        {
+            adminPass = "AdminPass123!";
+            log.LogWarning("DIGISME_ADMIN_PASSWORD not set in Dev Users seeding; using fallback.");
+        }
+
         var devUsers = new[]
         {
             new { Username = "admin", FullName = "Quản Lý", Email = "admin@digisme.local", Password = "admin123", Role = UserRole.Manager, IsOwner = true },
             new { Username = "cau1", FullName = "Cẩm Tú", Email = "cau1@digisme.local", Password = "cau11234", Role = UserRole.Cashier, IsOwner = false },
             new { Username = "accountant", FullName = "Kế Toán", Email = "accountant@digisme.local", Password = "accountant123", Role = UserRole.Accountant, IsOwner = false },
-            new { Username = "owner", FullName = "Chủ Cửa Hàng", Email = "owner@digisme.local", Password = "owner123", Role = UserRole.Manager, IsOwner = true }
+            new { Username = "owner", FullName = "Chủ Cửa Hàng", Email = "owner@digisme.local", Password = "owner123", Role = UserRole.Manager, IsOwner = true },
+            new { Username = "sysadmin", FullName = "Hệ Thống Admin", Email = "sysadmin@digisme.local", Password = adminPass, Role = UserRole.Admin, IsOwner = false }
         };
 
         bool addedAny = false;
@@ -232,7 +272,7 @@ public static class DbInitializer
         if (addedAny)
         {
             await db.SaveChangesAsync();
-            log.LogInformation("Seeded missing development users (admin, cau1, accountant, owner).");
+            log.LogInformation("Seeded missing development users (admin, cau1, accountant, owner, sysadmin).");
         }
     }
 }

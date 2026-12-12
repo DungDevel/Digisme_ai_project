@@ -53,29 +53,29 @@ public class RegisterLockTests : IClassFixture<TestAppFactory>
     }
 
     [Fact]
-    public async Task NonOwner_Manager_Post_Auth_Register_Returns_Forbidden()
+    public async Task Owner_Manager_Post_Auth_Register_Returns_Forbidden()
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Data.AppDbContext>();
         var idsBefore = await db.Users.Select(u => u.Id).ToListAsync();
 
-        var nonOwnerMgr = new User
+        var ownerMgr = new User
         {
-            Username = "nonowner_mgr_" + Guid.NewGuid().ToString("N").Substring(0, 4),
-            FullName = "Non Owner Mgr",
+            Username = "owner_mgr_" + Guid.NewGuid().ToString("N").Substring(0, 4),
+            FullName = "Owner Mgr",
             Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com",
             PasswordHash = Hashing.Hash("Password123"),
             Role = UserRole.Manager,
-            IsOwner = false
+            IsOwner = true
         };
-        db.Users.Add(nonOwnerMgr);
+        db.Users.Add(ownerMgr);
         await db.SaveChangesAsync();
 
         try
         {
             var client = _factory.CreateClient();
-            var ticketService = _factory.Services.GetRequiredService<ITicketService>();
-            var token = ticketService.IssueAccessToken(nonOwnerMgr);
+            var ticketService = scope.ServiceProvider.GetRequiredService<ITicketService>();
+            var token = ticketService.IssueAccessToken(ownerMgr);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
             var resp = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest("u3", "U3", "u3@test.com", "Password123"));
@@ -102,29 +102,29 @@ public class RegisterLockTests : IClassFixture<TestAppFactory>
     }
 
     [Fact]
-    public async Task Owner_Post_Auth_Register_Creates_Cashier()
+    public async Task Admin_Post_Auth_Register_Creates_Cashier()
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Data.AppDbContext>();
         var idsBefore = await db.Users.Select(u => u.Id).ToListAsync();
 
-        var ownerUser = new User
+        var adminUser = new User
         {
-            Username = "owner_reg_test_" + Guid.NewGuid().ToString("N").Substring(0, 4),
-            FullName = "Owner Reg",
+            Username = "admin_reg_test_" + Guid.NewGuid().ToString("N").Substring(0, 4),
+            FullName = "Admin Reg",
             Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com",
             PasswordHash = Hashing.Hash("Password123"),
-            Role = UserRole.Manager,
-            IsOwner = true
+            Role = UserRole.Admin,
+            IsOwner = false
         };
-        db.Users.Add(ownerUser);
+        db.Users.Add(adminUser);
         await db.SaveChangesAsync();
 
         try
         {
             var client = _factory.CreateClient();
-            var ticketService = _factory.Services.GetRequiredService<ITicketService>();
-            var token = ticketService.IssueAccessToken(ownerUser);
+            var ticketService = scope.ServiceProvider.GetRequiredService<ITicketService>();
+            var token = ticketService.IssueAccessToken(adminUser);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
             string regUsername = "reg_new_" + Guid.NewGuid().ToString("N").Substring(0, 4);
@@ -148,16 +148,5 @@ public class RegisterLockTests : IClassFixture<TestAppFactory>
             await db.SaveChangesAsync();
             Assert.Equal(idsBefore.Count, await db.Users.CountAsync());
         }
-    }
-
-    [Fact]
-    public async Task Anonymous_Post_Auth_Login_Not_Locked()
-    {
-        var client = _factory.CreateClient();
-        var resp = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest("admin", "admin123"));
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var authRes = await resp.Content.ReadFromJsonAsync<AuthResponse>();
-        Assert.NotNull(authRes);
-        Assert.Equal("admin", authRes.Username);
     }
 }

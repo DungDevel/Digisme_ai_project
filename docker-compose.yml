@@ -35,6 +35,7 @@ services:
       AiService__InternalToken: "${AiService__InternalToken:-token}"
       SePay__BaseUrl: "https://userapi.sepay.vn"
       SePay__ApiToken: "${SEPAY_API_TOKEN:-}"
+      DIGISME_ADMIN_PASSWORD: "${DIGISME_ADMIN_PASSWORD:-}"
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

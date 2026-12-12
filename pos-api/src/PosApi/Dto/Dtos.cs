@@ -480,6 +480,9 @@ public record PagedBankTransactionResponse(int Page, int PageSize, int Total, in
 
 
 public record CreateUserRequest(string Username, string FullName, string Email, string Password, UserRole Role);
+public record UpdateUserRequest(string? FullName, string? Email, UserRole? Role, bool? IsActive);
 public record UserResponse(int Id, string Username, string FullName, string Email, UserRole Role, bool IsOwner, bool IsActive, DateTime CreatedAt);
 public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public record ResetUserPasswordRequest(string NewPassword);
+public record AuditLogResponse(long Id, string Action, int? UserId, string? EntityType, string? EntityId, string? DetailJson, DateTime CreatedAt);
+public record PagedAuditLogResponse(int Page, int PageSize, int Total, int TotalPages, List<AuditLogResponse> Items);

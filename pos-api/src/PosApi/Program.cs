@@ -11,6 +11,7 @@ using PosApi.Hubs;
 using PosApi.Authorization;
 using PosApi;
 using System.Text;
+using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -119,6 +120,32 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                     context.Token = accessToken;
                 }
                 return Task.CompletedTask;
+            },
+            OnTokenValidated = async context =>
+            {
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var userIdStr = context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                var username = context.Principal?.FindFirst(ClaimTypes.Name)?.Value;
+                if (!int.TryParse(userIdStr, out int userId))
+                {
+                    context.Fail("Invalid token user id");
+                    return;
+                }
+                var user = await db.Users.FindAsync(userId);
+                if (user != null && !string.IsNullOrEmpty(username) && user.Username.Equals(username, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!user.IsActive)
+                    {
+                        context.Fail("User is inactive or deleted");
+                        return;
+                    }
+                    var roleClaim = context.Principal?.FindFirst(ClaimTypes.Role)?.Value;
+                    if (roleClaim != user.Role.ToString())
+                    {
+                        context.Fail("Role has changed");
+                        return;
+                    }
+                }
             }
         };
     });
@@ -128,6 +155,7 @@ builder.Services.AddAuthorization(o =>
     o.AddPolicy("AnyRole", p => p.RequireRole("Cashier", "Manager"));
     o.AddPolicy("ManagerOrAccountant", p => p.RequireRole("Manager", "Accountant"));
     o.AddPolicy("AllRoles", p => p.RequireRole("Cashier", "Manager", "Accountant"));
+    o.AddPolicy("AdminOnly", p => p.RequireRole("Admin"));
     o.AddPolicy("OwnerOnly", p => p.RequireRole("Manager").AddRequirements(new OwnerRequirement()));
     o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
 });

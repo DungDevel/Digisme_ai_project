@@ -262,15 +262,15 @@ public class ChangePasswordTests : IClassFixture<TestAppFactory>
         var targetUser = new User { Username = uname, FullName = "Target", Email = uname + "@test.com", PasswordHash = Hashing.Hash("OldPass1!"), Role = UserRole.Cashier };
         db.Users.Add(targetUser);
 
-        var ownerUser = new User { Username = "owner_res_" + Guid.NewGuid().ToString("N").Substring(0, 4), FullName = "Owner", Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com", PasswordHash = Hashing.Hash("Pass1!"), Role = UserRole.Manager, IsOwner = true };
-        db.Users.Add(ownerUser);
+        var adminUser = new User { Username = "admin_res_" + Guid.NewGuid().ToString("N").Substring(0, 4), FullName = "Admin", Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com", PasswordHash = Hashing.Hash("Pass1!"), Role = UserRole.Admin, IsOwner = false };
+        db.Users.Add(adminUser);
         await db.SaveChangesAsync();
 
         try
         {
             var client = _factory.CreateClient();
             var ticketService = _factory.Services.GetRequiredService<ITicketService>();
-            var token = ticketService.IssueAccessToken(ownerUser);
+            var token = ticketService.IssueAccessToken(adminUser);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
             var resp = await client.PostAsJsonAsync($"/api/v1/users/{targetUser.Id}/reset-password", new ResetUserPasswordRequest("NewAdminPass1!"));
@@ -281,7 +281,7 @@ public class ChangePasswordTests : IClassFixture<TestAppFactory>
         }
         finally
         {
-            var usersToRemove = await db.Users.Where(u => u.Id == targetUser.Id || u.Id == ownerUser.Id).ToListAsync();
+            var usersToRemove = await db.Users.Where(u => u.Id == targetUser.Id || u.Id == adminUser.Id).ToListAsync();
             db.Users.RemoveRange(usersToRemove);
             await db.SaveChangesAsync();
             Assert.Equal(userCountBefore, await db.Users.CountAsync());
@@ -323,21 +323,21 @@ public class ChangePasswordTests : IClassFixture<TestAppFactory>
     }
 
     [Fact]
-    public async Task Owner_Reset_NonExistent_User_NotFound()
+    public async Task Admin_Reset_NonExistent_User_NotFound()
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var userCountBefore = await db.Users.CountAsync();
 
-        var ownerUser = new User { Username = "owner_res_" + Guid.NewGuid().ToString("N").Substring(0, 4), FullName = "Owner", Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com", PasswordHash = Hashing.Hash("Pass1!"), Role = UserRole.Manager, IsOwner = true };
-        db.Users.Add(ownerUser);
+        var adminUser = new User { Username = "admin_res_" + Guid.NewGuid().ToString("N").Substring(0, 4), FullName = "Admin", Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com", PasswordHash = Hashing.Hash("Pass1!"), Role = UserRole.Admin, IsOwner = false };
+        db.Users.Add(adminUser);
         await db.SaveChangesAsync();
 
         try
         {
             var client = _factory.CreateClient();
             var ticketService = _factory.Services.GetRequiredService<ITicketService>();
-            var token = ticketService.IssueAccessToken(ownerUser);
+            var token = ticketService.IssueAccessToken(adminUser);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
             var resp = await client.PostAsJsonAsync("/api/v1/users/999999/reset-password", new ResetUserPasswordRequest("NewAdminPass1!"));
@@ -345,7 +345,7 @@ public class ChangePasswordTests : IClassFixture<TestAppFactory>
         }
         finally
         {
-            var dbUsers = await db.Users.Where(u => u.Id == ownerUser.Id).ToListAsync();
+            var dbUsers = await db.Users.Where(u => u.Id == adminUser.Id).ToListAsync();
             db.Users.RemoveRange(dbUsers);
             await db.SaveChangesAsync();
             Assert.Equal(userCountBefore, await db.Users.CountAsync());
@@ -353,7 +353,7 @@ public class ChangePasswordTests : IClassFixture<TestAppFactory>
     }
 
     [Fact]
-    public async Task Owner_Reset_Weak_Password_Fails()
+    public async Task Admin_Reset_Weak_Password_Fails()
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -363,15 +363,15 @@ public class ChangePasswordTests : IClassFixture<TestAppFactory>
         var targetUser = new User { Username = uname, FullName = "Target", Email = uname + "@test.com", PasswordHash = Hashing.Hash("OldPass1!"), Role = UserRole.Cashier };
         db.Users.Add(targetUser);
 
-        var ownerUser = new User { Username = "owner_res_" + Guid.NewGuid().ToString("N").Substring(0, 4), FullName = "Owner", Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com", PasswordHash = Hashing.Hash("Pass1!"), Role = UserRole.Manager, IsOwner = true };
-        db.Users.Add(ownerUser);
+        var adminUser = new User { Username = "admin_res_" + Guid.NewGuid().ToString("N").Substring(0, 4), FullName = "Admin", Email = Guid.NewGuid().ToString("N").Substring(0, 6) + "@test.com", PasswordHash = Hashing.Hash("Pass1!"), Role = UserRole.Admin, IsOwner = false };
+        db.Users.Add(adminUser);
         await db.SaveChangesAsync();
 
         try
         {
             var client = _factory.CreateClient();
             var ticketService = _factory.Services.GetRequiredService<ITicketService>();
-            var token = ticketService.IssueAccessToken(ownerUser);
+            var token = ticketService.IssueAccessToken(adminUser);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
             var resp = await client.PostAsJsonAsync($"/api/v1/users/{targetUser.Id}/reset-password", new ResetUserPasswordRequest("weak"));
@@ -379,7 +379,7 @@ public class ChangePasswordTests : IClassFixture<TestAppFactory>
         }
         finally
         {
-            var usersToRemove = await db.Users.Where(u => u.Id == targetUser.Id || u.Id == ownerUser.Id).ToListAsync();
+            var usersToRemove = await db.Users.Where(u => u.Id == targetUser.Id || u.Id == adminUser.Id).ToListAsync();
             db.Users.RemoveRange(usersToRemove);
             await db.SaveChangesAsync();
             Assert.Equal(userCountBefore, await db.Users.CountAsync());

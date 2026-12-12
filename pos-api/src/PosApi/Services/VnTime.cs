@@ -28,30 +28,32 @@ namespace PosApi.Services
         public static DateTime ToVnTime(DateTime utc)
         {
             var dt = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
-            return TimeZoneInfo.ConvertTimeFromUtc(dt, Zone);
+            var vn = TimeZoneInfo.ConvertTimeFromUtc(dt, Zone);
+            return DateTime.SpecifyKind(vn, DateTimeKind.Unspecified);
         }
 
         public static DateTime ToUtcTime(DateTime vnTime)
         {
             var dt = DateTime.SpecifyKind(vnTime, DateTimeKind.Unspecified);
-            return TimeZoneInfo.ConvertTimeToUtc(dt, Zone);
+            var utc = TimeZoneInfo.ConvertTimeToUtc(dt, Zone);
+            return DateTime.SpecifyKind(utc, DateTimeKind.Utc);
         }
 
         public static DateTime StartOfVnDayUtc(DateTime date)
         {
-            var vnDate = date.Date;
+            var vnDate = DateTime.SpecifyKind(date.Date, DateTimeKind.Unspecified);
             return ToUtcTime(vnDate);
         }
 
         public static DateTime EndOfVnDayUtc(DateTime date)
         {
-            var vnDate = date.Date.AddDays(1);
+            var vnDate = DateTime.SpecifyKind(date.Date.AddDays(1), DateTimeKind.Unspecified);
             return ToUtcTime(vnDate);
         }
 
         public static DateTime ToVnDate(DateTime utc)
         {
-            return ToVnTime(utc).Date;
+            return DateTime.SpecifyKind(ToVnTime(utc).Date, DateTimeKind.Unspecified);
         }
 
         public static int ToVnHour(DateTime utc)

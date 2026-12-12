@@ -23,8 +23,8 @@ public class CashFundBookService : ICashFundBookService
     {
         var query = _db.CashLedger.AsNoTracking().AsQueryable();
 
-        DateTime start = fromDate ?? DateTime.UtcNow.Date;
-        DateTime end = toDate ?? DateTime.UtcNow.AddDays(1).Date;
+        DateTime start = fromDate.HasValue ? VnTime.StartOfVnDayUtc(fromDate.Value) : VnTime.StartOfVnDayUtc(DateTime.UtcNow.AddDays(-30));
+        DateTime end = toDate.HasValue ? VnTime.EndOfVnDayUtc(toDate.Value) : VnTime.EndOfVnDayUtc(DateTime.UtcNow);
 
         // Opening balance: balance before start date (or 0 if no entry before start)
         decimal openingBalance = 0m;
@@ -57,8 +57,8 @@ public class CashFundBookService : ICashFundBookService
 
         var query = _db.CashLedger.AsNoTracking().AsQueryable();
 
-        DateTime start = fromDate ?? DateTime.UtcNow.AddYears(-1);
-        DateTime end = toDate ?? DateTime.UtcNow.AddDays(1);
+        DateTime start = fromDate.HasValue ? VnTime.StartOfVnDayUtc(fromDate.Value) : VnTime.StartOfVnDayUtc(DateTime.UtcNow.AddYears(-1));
+        DateTime end = toDate.HasValue ? VnTime.EndOfVnDayUtc(toDate.Value) : VnTime.EndOfVnDayUtc(DateTime.UtcNow);
 
         query = query.Where(x => x.CreatedAt >= start && x.CreatedAt < end);
 

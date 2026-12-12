@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PosApi.Data;
-using PosApi.Domain;
 using PosApi.Dto;
+using PosApi.Domain;
 
 namespace PosApi.Services;
 
@@ -27,12 +27,13 @@ public class ReportService : IReportService
 
     public async Task<SalesReportResponse> GetSalesReportAsync(DateTime? from, DateTime? to)
     {
-        var startDate = from ?? DateTime.UtcNow.Date.AddDays(-30);
-        var endDate = to ?? DateTime.UtcNow;
+        var utcNow = DateTime.UtcNow;
+        var startDate = from.HasValue ? VnTime.StartOfVnDayUtc(from.Value) : VnTime.StartOfVnDayUtc(utcNow.AddDays(-30));
+        var endDate = to.HasValue ? VnTime.EndOfVnDayUtc(to.Value) : VnTime.EndOfVnDayUtc(utcNow);
 
         var query = _context.Orders
             .AsNoTracking()
-            .Where(o => o.Status == OrderStatus.Completed && o.CreatedAt >= startDate && o.CreatedAt <= endDate);
+            .Where(o => o.Status == OrderStatus.Completed && o.CreatedAt >= startDate && o.CreatedAt < endDate);
 
         var totalOrders = await query.CountAsync();
         var subtotal = await query.SumAsync(o => (decimal?)o.Subtotal) ?? 0m;
@@ -44,7 +45,7 @@ public class ReportService : IReportService
 
         var totalReturned = await _context.Returns
             .AsNoTracking()
-            .Where(r => r.CreatedAt >= startDate && r.CreatedAt <= endDate)
+            .Where(r => r.CreatedAt >= startDate && r.CreatedAt < endDate)
             .SumAsync(r => (decimal?)r.TotalReturned) ?? 0m;
 
         totalRevenue = Math.Max(0m, totalRevenue - totalReturned);
@@ -55,14 +56,15 @@ public class ReportService : IReportService
 
     public async Task<TopProductsReportResponse> GetTopProductsAsync(DateTime? from, DateTime? to, int top = 10)
     {
-        var startDate = from ?? DateTime.UtcNow.Date.AddDays(-30);
-        var endDate = to ?? DateTime.UtcNow;
+        var utcNow = DateTime.UtcNow;
+        var startDate = from.HasValue ? VnTime.StartOfVnDayUtc(from.Value) : VnTime.StartOfVnDayUtc(utcNow.AddDays(-30));
+        var endDate = to.HasValue ? VnTime.EndOfVnDayUtc(to.Value) : VnTime.EndOfVnDayUtc(utcNow);
 
         var raw = await (
             from oi in _context.OrderItems
             join o in _context.Orders on oi.OrderId equals o.Id
             join p in _context.Products on oi.ProductId equals p.Id
-            where o.Status == OrderStatus.Completed && o.CreatedAt >= startDate && o.CreatedAt <= endDate && !oi.Cancelled
+            where o.Status == OrderStatus.Completed && o.CreatedAt >= startDate && o.CreatedAt < endDate && !oi.Cancelled
             select new { oi.ProductId, p.Name, p.Barcode, oi.Qty, oi.ReturnedQty, oi.Total }
         )
         .ToListAsync();
@@ -90,12 +92,13 @@ public class ReportService : IReportService
 
     public async Task<PaymentMethodsReportResponse> GetPaymentMethodsReportAsync(DateTime? from, DateTime? to)
     {
-        var startDate = from ?? DateTime.UtcNow.Date.AddDays(-30);
-        var endDate = to ?? DateTime.UtcNow;
+        var utcNow = DateTime.UtcNow;
+        var startDate = from.HasValue ? VnTime.StartOfVnDayUtc(from.Value) : VnTime.StartOfVnDayUtc(utcNow.AddDays(-30));
+        var endDate = to.HasValue ? VnTime.EndOfVnDayUtc(to.Value) : VnTime.EndOfVnDayUtc(utcNow);
 
         var summaries = await _context.Orders
             .AsNoTracking()
-            .Where(o => o.Status == OrderStatus.Completed && o.CreatedAt >= startDate && o.CreatedAt <= endDate)
+            .Where(o => o.Status == OrderStatus.Completed && o.CreatedAt >= startDate && o.CreatedAt < endDate)
             .GroupBy(o => o.PaymentMethod)
             .Select(g => new PaymentMethodSummary(
                 g.Key.ToString(),
@@ -109,19 +112,20 @@ public class ReportService : IReportService
 
     public async Task<TaxDeclarationReportResponse> GetTaxDeclarationAsync(DateTime? from, DateTime? to)
     {
-        var startDate = from ?? DateTime.UtcNow.Date.AddDays(-30);
-        var endDate = to ?? DateTime.UtcNow;
+        var utcNow = DateTime.UtcNow;
+        var startDate = from.HasValue ? VnTime.StartOfVnDayUtc(from.Value) : VnTime.StartOfVnDayUtc(utcNow.AddDays(-30));
+        var endDate = to.HasValue ? VnTime.EndOfVnDayUtc(to.Value) : VnTime.EndOfVnDayUtc(utcNow);
 
         var ordersQuery = _context.Orders
             .AsNoTracking()
-            .Where(o => o.Status == OrderStatus.Completed && o.CreatedAt >= startDate && o.CreatedAt <= endDate);
+            .Where(o => o.Status == OrderStatus.Completed && o.CreatedAt >= startDate && o.CreatedAt < endDate);
 
         var totalSalesRevenue = await ordersQuery.SumAsync(o => (decimal?)o.Total) ?? 0m;
         var totalOutputVat = await ordersQuery.SumAsync(o => (decimal?)o.Vat) ?? 0m;
 
         var totalReturned = await _context.Returns
             .AsNoTracking()
-            .Where(r => r.CreatedAt >= startDate && r.CreatedAt <= endDate)
+            .Where(r => r.CreatedAt >= startDate && r.CreatedAt < endDate)
             .SumAsync(r => (decimal?)r.TotalReturned) ?? 0m;
 
         totalSalesRevenue = Math.Max(0m, totalSalesRevenue - totalReturned);
@@ -129,7 +133,7 @@ public class ReportService : IReportService
         var stockInsQuery = _context.StockIns
             .AsNoTracking()
             .Include(s => s.SupplierInvoice)
-            .Where(s => s.CreatedAt >= startDate && s.CreatedAt <= endDate
+            .Where(s => s.CreatedAt >= startDate && s.CreatedAt < endDate
                      && s.Status == StockInStatus.Confirmed
                      && s.SupplierInvoiceId != null
                      && s.SupplierInvoice != null
@@ -150,18 +154,19 @@ public class ReportService : IReportService
 
     public async Task<AdvancedDashboardResponse> GetAdvancedDashboardAsync(DateTime? from, DateTime? to)
     {
-        var startDate = from ?? DateTime.UtcNow.Date.AddDays(-30);
-        var endDate = to ?? DateTime.UtcNow;
+        var utcNow = DateTime.UtcNow;
+        var startDate = from.HasValue ? VnTime.StartOfVnDayUtc(from.Value) : VnTime.StartOfVnDayUtc(utcNow.AddDays(-30));
+        var endDate = to.HasValue ? VnTime.EndOfVnDayUtc(to.Value) : VnTime.EndOfVnDayUtc(utcNow);
 
         var salesReport = await GetSalesReportAsync(startDate, endDate);
-        var paymentMethodsReport = await GetPaymentMethodsReportAsync(startDate, endDate);
         var topProductsReport = await GetTopProductsAsync(startDate, endDate, 10);
+        var paymentMethodsReport = await GetPaymentMethodsReportAsync(startDate, endDate);
 
         var lowStockProducts = await _context.Products
             .AsNoTracking()
             .Where(p => p.IsActive && p.CurrentStock <= p.MinStock)
             .OrderBy(p => p.CurrentStock)
-            .Take(20)
+            .Take(10)
             .Select(p => new InventoryItemBrief(p.Id, p.Name, p.Barcode, p.CurrentStock, "Piece", true))
             .ToListAsync();
 
@@ -169,7 +174,7 @@ public class ReportService : IReportService
             from oi in _context.OrderItems
             join o in _context.Orders on oi.OrderId equals o.Id
             join p in _context.Products on oi.ProductId equals p.Id
-            where o.Status == OrderStatus.Completed && o.CreatedAt >= startDate && o.CreatedAt <= endDate && !oi.Cancelled
+            where o.Status == OrderStatus.Completed && o.CreatedAt >= startDate && o.CreatedAt < endDate && !oi.Cancelled
             select new { oi.Qty, p.CostPrice }
         ).ToListAsync();
 
@@ -178,9 +183,7 @@ public class ReportService : IReportService
         decimal grossProfit = totalRevenue - totalCostOfGoodsSold;
         decimal grossProfitMarginPercent = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100m : 0m;
 
-        var fundBookService = new CashFundBookService(_context);
-        var cashSummary = await fundBookService.GetFundBookSummaryAsync(startDate, endDate);
-        decimal currentCashBalance = cashSummary.ClosingBalance;
+        var cashFlow = await GetCashFlowReportAsync(startDate, endDate);
 
         return new AdvancedDashboardResponse(
             startDate,
@@ -192,19 +195,20 @@ public class ReportService : IReportService
             paymentMethodsReport.Items,
             topProductsReport.Items,
             lowStockProducts,
-            currentCashBalance
+            cashFlow.ClosingBalance
         );
     }
 
     public async Task<SlowMovingReportResponse> GetSlowMovingProductsAsync(DateTime? from, DateTime? to)
     {
-        var startDate = from ?? DateTime.UtcNow.Date.AddDays(-30);
-        var endDate = to ?? DateTime.UtcNow;
+        var utcNow = DateTime.UtcNow;
+        var startDate = from.HasValue ? VnTime.StartOfVnDayUtc(from.Value) : VnTime.StartOfVnDayUtc(utcNow.AddDays(-30));
+        var endDate = to.HasValue ? VnTime.EndOfVnDayUtc(to.Value) : VnTime.EndOfVnDayUtc(utcNow);
 
         var soldProductIds = await _context.OrderItems
             .AsNoTracking()
             .Join(_context.Orders, oi => oi.OrderId, o => o.Id, (oi, o) => new { oi, o })
-            .Where(x => x.o.Status == OrderStatus.Completed && x.o.CreatedAt >= startDate && x.o.CreatedAt <= endDate && !x.oi.Cancelled)
+            .Where(x => x.o.Status == OrderStatus.Completed && x.o.CreatedAt >= startDate && x.o.CreatedAt < endDate && !x.oi.Cancelled)
             .Select(x => x.oi.ProductId)
             .Distinct()
             .ToListAsync();
@@ -215,33 +219,30 @@ public class ReportService : IReportService
             .Where(p => p.IsActive && p.CurrentStock > 0 && !soldProductIds.Contains(p.Id))
             .OrderByDescending(p => p.CurrentStock)
             .Take(50)
+            .Select(p => new SlowMovingProductItem(
+                p.Id,
+                p.CategoryId,
+                p.Category != null ? p.Category.Name : "Khác",
+                p.Name,
+                p.Barcode,
+                p.CurrentStock,
+                p.CostPrice,
+                p.CurrentStock * p.CostPrice
+            ))
             .ToListAsync();
 
-        var items = slowProducts.Select(p => new SlowMovingProductItem(
-            p.Id,
-            p.CategoryId,
-            p.Category?.Name ?? "",
-            p.Name,
-            p.Barcode,
-            p.CurrentStock,
-            p.CostPrice,
-            p.CurrentStock * p.CostPrice
-        )).ToList();
-
-        return new SlowMovingReportResponse(startDate, endDate, items);
+        return new SlowMovingReportResponse(startDate, endDate, slowProducts);
     }
 
     public async Task<CashFlowReportResponse> GetCashFlowReportAsync(DateTime? from, DateTime? to)
     {
-        var startDate = from ?? DateTime.UtcNow.Date.AddDays(-30);
-        var endDate = to ?? DateTime.UtcNow;
-
-        var fundBookService = new CashFundBookService(_context);
-        var summary = await fundBookService.GetFundBookSummaryAsync(startDate, endDate);
+        var utcNow = DateTime.UtcNow;
+        var startDate = from.HasValue ? VnTime.StartOfVnDayUtc(from.Value) : VnTime.StartOfVnDayUtc(utcNow.AddDays(-30));
+        var endDate = to.HasValue ? VnTime.EndOfVnDayUtc(to.Value) : VnTime.EndOfVnDayUtc(utcNow);
 
         var vouchers = await _context.CashVouchers
             .AsNoTracking()
-            .Where(v => v.Status == CashVoucherStatus.Confirmed && v.CreatedAt >= startDate && v.CreatedAt <= endDate)
+            .Where(v => v.CreatedAt >= startDate && v.CreatedAt < endDate && v.Status == CashVoucherStatus.Confirmed)
             .OrderByDescending(v => v.CreatedAt)
             .ToListAsync();
 
@@ -251,8 +252,16 @@ public class ReportService : IReportService
         var customers = await _context.Customers.Where(c => customerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name);
         var suppliers = await _context.Suppliers.Where(s => supplierIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name);
 
-        var voucherResponses = vouchers.Select(v =>
-        {
+        decimal openingBalance = await _context.CashVouchers
+            .AsNoTracking()
+            .Where(v => v.CreatedAt < startDate && v.Status == CashVoucherStatus.Confirmed)
+            .SumAsync(v => v.Type == CashVoucherType.Receipt ? v.Amount : -v.Amount);
+
+        decimal totalReceipts = vouchers.Where(v => v.Type == CashVoucherType.Receipt).Sum(v => v.Amount);
+        decimal totalPayments = vouchers.Where(v => v.Type == CashVoucherType.Payment).Sum(v => v.Amount);
+        decimal closingBalance = openingBalance + totalReceipts - totalPayments;
+
+        var voucherResponses = vouchers.Select(v => {
             string? partnerName = null;
             if (v.PartnerType == PartnerType.Customer && v.PartnerId.HasValue)
                 partnerName = customers.GetValueOrDefault(v.PartnerId.Value);
@@ -279,14 +288,6 @@ public class ReportService : IReportService
             );
         }).ToList();
 
-        return new CashFlowReportResponse(
-            startDate,
-            endDate,
-            summary.OpeningBalance,
-            summary.TotalReceipts,
-            summary.TotalPayments,
-            summary.ClosingBalance,
-            voucherResponses
-        );
+        return new CashFlowReportResponse(startDate, endDate, openingBalance, totalReceipts, totalPayments, closingBalance, voucherResponses);
     }
 }

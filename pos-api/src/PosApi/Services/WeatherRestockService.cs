@@ -96,8 +96,8 @@ public class WeatherRestockService : IWeatherRestockService
 
     private DateTime GetVnToday()
     {
-        var utcNow = _timeProvider.GetUtcNow();
-        var vnDate = utcNow.ToOffset(TimeSpan.FromHours(7)).Date;
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        var vnDate = VnTime.ToVnTime(utcNow).Date;
         return DateTime.SpecifyKind(vnDate, DateTimeKind.Utc);
     }
 
@@ -310,7 +310,7 @@ public class WeatherRestockService : IWeatherRestockService
         {
             try
             {
-                var localToday = DateTime.UtcNow.AddHours(7).Date;
+                var localToday = VnTime.ToVnDate(DateTime.UtcNow);
                 var wanted = forecasts.Where(f => f.Date.Date >= localToday).OrderBy(f => f.Date).Take(days).ToList();
                 bool contiguous = wanted.Count == days &&
                                   wanted.Select((f, i) => f.Date.Date == localToday.AddDays(i)).All(ok => ok);
@@ -322,7 +322,7 @@ public class WeatherRestockService : IWeatherRestockService
                     if (candidates.Count > 0)
                     {
                         var candidateIds = candidates.Select(p => p.Id).ToList();
-                        var fromUtc = localToday.AddDays(-35).AddHours(-7);
+                        var fromUtc = VnTime.StartOfVnDayUtc(localToday.AddDays(-35));
                         var rows = await _db.OrderItems
                             .Where(i => !i.Cancelled && candidateIds.Contains(i.ProductId) &&
                                         (i.Order.Status == OrderStatus.Completed || i.Order.Status == OrderStatus.PartiallyReturned) &&
@@ -332,7 +332,7 @@ public class WeatherRestockService : IWeatherRestockService
                         var byProduct = rows.GroupBy(r => r.ProductId).ToDictionary(
                             g => g.Key,
                             g => (IReadOnlyDictionary<DateTime, decimal>)g
-                                .GroupBy(r => r.CreatedAt.AddHours(7).Date)
+                                .GroupBy(r => VnTime.ToVnDate(r.CreatedAt))
                                 .ToDictionary(x => x.Key, x => x.Sum(r => r.Qty)));
                         var empty = new Dictionary<DateTime, decimal>();
                         var inputs = candidates.Select(p => new ProductDemandInput(
@@ -550,13 +550,13 @@ public class WeatherRestockService : IWeatherRestockService
         {
             try
             {
-                var localToday = DateTime.UtcNow.AddHours(7).Date;
+                var localToday = VnTime.ToVnDate(DateTime.UtcNow);
                 var wanted = forecasts.Where(f => f.Date.Date >= localToday).OrderBy(f => f.Date).Take(days).ToList();
                 bool contiguous = wanted.Count == days &&
                                   wanted.Select((f, i) => f.Date.Date == localToday.AddDays(i)).All(ok => ok);
                 if (contiguous)
                 {
-                    var fromUtc = localToday.AddDays(-35).AddHours(-7);
+                    var fromUtc = VnTime.StartOfVnDayUtc(localToday.AddDays(-35));
                     var rows = await _db.OrderItems
                         .Where(i => !i.Cancelled && i.ProductId == productId &&
                                     (i.Order.Status == OrderStatus.Completed || i.Order.Status == OrderStatus.PartiallyReturned) &&
@@ -564,7 +564,7 @@ public class WeatherRestockService : IWeatherRestockService
                         .Select(i => new { i.OrderId, i.Order.CreatedAt, i.Qty })
                         .ToListAsync();
                     var dailySales = rows
-                        .GroupBy(r => r.CreatedAt.AddHours(7).Date)
+                        .GroupBy(r => VnTime.ToVnDate(r.CreatedAt))
                         .ToDictionary(x => x.Key, x => x.Sum(r => r.Qty));
 
                     var inputs = new[] { new ProductDemandInput(product.Id, productCategoryName, dailySales) };

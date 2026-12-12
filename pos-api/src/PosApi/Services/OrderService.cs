@@ -781,9 +781,9 @@ public class OrderService : IOrderService
             .AsQueryable();
 
         if (fromDate.HasValue)
-            query = query.Where(o => o.CreatedAt >= fromDate.Value);
+            query = query.Where(o => o.CreatedAt >= VnTime.StartOfVnDayUtc(fromDate.Value));
         if (toDate.HasValue)
-            query = query.Where(o => o.CreatedAt <= toDate.Value);
+            query = query.Where(o => o.CreatedAt < VnTime.EndOfVnDayUtc(toDate.Value));
         if (customerId.HasValue)
             query = query.Where(o => o.CustomerId == customerId.Value);
         if (cashierId.HasValue)

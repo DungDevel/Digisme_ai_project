@@ -57,7 +57,7 @@ public class WeatherRestockForecastTests : IClassFixture<TestAppFactory>
 
             var tag = NewTag();
 
-            var setting = await db.StoreSettings.FirstAsync(s => s.Id == 1);
+            var setting = await db.StoreSettings.FirstOrDefaultAsync(s => s.Id == 1) ?? db.StoreSettings.Add(new StoreSetting { Id = 1, StoreName = "Test" }).Entity;
             setting.Latitude = 10.76;
             setting.Longitude = 106.66;
 

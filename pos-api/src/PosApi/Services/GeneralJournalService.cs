@@ -23,8 +23,8 @@ public class GeneralJournalService : IGeneralJournalService
         if (pageSize is < 1 or > 100) pageSize = 20;
         if (page < 1) page = 1;
 
-        DateTime start = fromDate ?? DateTime.UtcNow.AddMonths(-1);
-        DateTime end = toDate ?? DateTime.UtcNow.AddDays(1);
+        DateTime start = fromDate.HasValue ? VnTime.StartOfVnDayUtc(fromDate.Value) : VnTime.StartOfVnDayUtc(DateTime.UtcNow.AddMonths(-1));
+        DateTime end = toDate.HasValue ? VnTime.EndOfVnDayUtc(toDate.Value) : VnTime.EndOfVnDayUtc(DateTime.UtcNow);
 
         // Gather from Orders
         var orders = await _db.Orders

@@ -248,7 +248,7 @@ public class WeatherRestockIntegrationTests : IClassFixture<TestAppFactory>
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        var setting = await db.StoreSettings.FirstAsync(s => s.Id == 1);
+        var setting = await db.StoreSettings.FirstOrDefaultAsync(s => s.Id == 1) ?? db.StoreSettings.Add(new StoreSetting { Id = 1, StoreName = "Test" }).Entity;
         double? oldLat = setting.Latitude;
         double? oldLon = setting.Longitude;
         setting.Latitude = 10.76;

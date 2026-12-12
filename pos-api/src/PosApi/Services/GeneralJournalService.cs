@@ -24,7 +24,7 @@ public class GeneralJournalService : IGeneralJournalService
         if (page < 1) page = 1;
 
         DateTime start = fromDate.HasValue ? VnTime.StartOfVnDayUtc(fromDate.Value) : VnTime.StartOfVnDayUtc(DateTime.UtcNow.AddMonths(-1));
-        DateTime end = toDate.HasValue ? VnTime.EndOfVnDayUtc(toDate.Value) : VnTime.EndOfVnDayUtc(DateTime.UtcNow);
+        DateTime end = toDate.HasValue ? VnTime.EndOfVnDayUtc(toDate.Value) : VnTime.EndOfVnDayUtc(VnTime.ToVnTime(DateTime.UtcNow));
 
         // Gather from Orders
         var orders = await _db.Orders

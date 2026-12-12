@@ -1,4 +1,4 @@
-"""AI Business Copilot — Text-to-Insights (Rules Engine + TF-IDF + 8 Whitelist Queries)."""
+"""AI Business Copilot — Text-to-Insights (Rules Engine + TF-IDF + 8 Whitelist Queries + Natural Answers)."""
 import re
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
@@ -7,7 +7,7 @@ import joblib
 from pathlib import Path
 
 from app.routers.health import verify_internal
-from app.services import copilot_queries
+from app.services import copilot_queries, copilot_answers
 
 router = APIRouter()
 
@@ -72,7 +72,6 @@ def parse_time_params(question: str):
         end_date = today_vn
         period_type = "day"
     else:
-        # Default with explicit note or fallback
         start_date = today_vn - timedelta(days=30)
         end_date = today_vn
         period_type = "day"
@@ -125,7 +124,6 @@ async def ask(payload: CopilotQuestion, _=Depends(verify_internal)):
 
     # (c) Parameter extraction & (d) Execute query function
     start_date, end_date, period_type = parse_time_params(q_str)
-    date_str_range = f"({start_date.strftime('%d/%m/%Y')} - {end_date.strftime('%d/%m/%Y')})"
 
     start_dt = datetime.combine(start_date, datetime.min.time())
     end_dt = datetime.combine(end_date, datetime.max.time().replace(microsecond=0))
@@ -134,40 +132,42 @@ async def ask(payload: CopilotQuestion, _=Depends(verify_internal)):
     function_name = pred_label
     chart_type = "table"
     answer = ""
-    params = {"startDate": str(start_date), "endDate": str(end_date)}
+
+    time_independent = pred_label in ["supplier_debt", "low_stock", "product_stock_lookup"]
+    params = {}
+    if not time_independent:
+        params = {"startDate": str(start_date), "endDate": str(end_date)}
 
     try:
         if pred_label == "revenue_by_period":
             data = copilot_queries.revenue_by_period(start_dt, end_dt, period_type)
             chart_type = "bar"
-            total_rev = sum(float(x.get("total_revenue", 0)) for x in data)
-            total_ord = sum(int(x.get("total_orders", 0)) for x in data)
-            answer = f"Tổng doanh thu trong kỳ {date_str_range} là {total_rev:,.0f}đ với {total_ord} đơn hàng hoàn thành (Status = 1)."
+            answer = copilot_answers.format_revenue_by_period(data, params)
 
         elif pred_label == "top_products":
             data = copilot_queries.top_products(start_dt, end_dt, limit=10, order_by="qty")
             chart_type = "bar"
-            answer = f"Top sản phẩm bán chạy nhất trong kỳ {date_str_range} gồm {len(data)} mặt hàng."
+            answer = copilot_answers.format_top_products(data, params)
 
         elif pred_label == "category_revenue_margin":
             data = copilot_queries.category_revenue_margin(start_dt, end_dt)
             chart_type = "bar"
-            answer = f"Doanh thu và biên lợi nhuận theo danh mục sản phẩm trong kỳ {date_str_range}."
+            answer = copilot_answers.format_category_revenue_margin(data, params)
 
         elif pred_label == "low_stock":
             data = copilot_queries.low_stock()
             chart_type = "table"
-            answer = f"Có {len(data)} sản phẩm đang có tồn kho ở mức thấp hoặc dưới định mức tối thiểu."
+            answer = copilot_answers.format_low_stock(data, params)
 
         elif pred_label == "supplier_debt":
             data = copilot_queries.supplier_debt()
             chart_type = "table"
-            answer = f"Tổng hợp công nợ hiện tại của {len(data)} nhà cung cấp."
+            answer = copilot_answers.format_supplier_debt(data, params)
 
         elif pred_label == "orders_by_hour_dow":
             data = copilot_queries.orders_by_hour_dow(start_dt, end_dt)
             chart_type = "line"
-            answer = f"Thống kê khung giờ và ngày trong tuần có lượng đơn hàng cao nhất trong kỳ {date_str_range}."
+            answer = copilot_answers.format_orders_by_hour_dow(data, params)
 
         elif pred_label == "product_stock_lookup":
             query_str = q_str
@@ -179,16 +179,16 @@ async def ask(payload: CopilotQuestion, _=Depends(verify_internal)):
             params["query"] = query_str
             data = copilot_queries.product_stock_lookup(query_str)
             chart_type = "table"
-            answer = f"Kết quả tra cứu sản phẩm cho '{query_str}': tìm thấy {len(data)} sản phẩm."
+            answer = copilot_answers.format_product_stock_lookup(data, params)
 
         elif pred_label == "restock_suggestion":
             data = copilot_queries.restock_suggestion()
             chart_type = "table"
-            answer = f"Đề xuất nhập hàng bổ sung dựa trên tốc độ tiêu thụ và dữ liệu thời tiết cho kỳ {date_str_range}."
+            answer = copilot_answers.format_restock_suggestion(data, params)
 
         else:
             data = []
-            answer = f"Đã thực hiện truy vấn thành công cho kỳ {date_str_range}."
+            answer = "Đã thực hiện truy vấn thành công."
 
     except Exception as e:
         raise HTTPException(500, f"Lỗi thực thi truy vấn Copilot: {str(e)}")

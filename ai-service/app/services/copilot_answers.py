@@ -35,14 +35,14 @@ def format_revenue_by_period(rows: List[Dict[str, Any]], params: Dict[str, Any])
     date_range = f"từ {start} đến {end}" if start and end else "trong kỳ"
 
     if not rows:
-        return f"Không có dữ liệu doanh thu trong kỳ {date_range} (Status = 1)."
+        return f"Không có dữ liệu doanh thu trong kỳ {date_range}."
 
     total_rev = sum(float(x.get("total_revenue", 0)) for x in rows)
     total_ord = sum(int(x.get("total_orders", 0)) for x in rows)
     avg_per_ord = total_rev / total_ord if total_ord > 0 else 0.0
 
     lines = [
-        f"Tổng doanh thu trong kỳ {date_range} là {format_money(total_rev)} với {format_num(total_ord)} đơn hàng hoàn thành (Status = 1).",
+        f"Tổng doanh thu trong kỳ {date_range} là {format_money(total_rev)} với {format_num(total_ord)} đơn hàng.",
         f"Trung bình mỗi đơn hàng đạt {format_money(avg_per_ord)}."
     ]
     return "\n".join(lines)

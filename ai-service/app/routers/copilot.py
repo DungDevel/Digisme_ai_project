@@ -7,7 +7,7 @@ import joblib
 from pathlib import Path
 
 from app.routers.health import verify_internal
-from app.services import copilot_queries, copilot_answers
+from app.services import copilot_queries, copilot_answers, copilot_extra
 
 router = APIRouter()
 
@@ -43,40 +43,31 @@ def get_vn_now():
 
 
 def parse_time_params(question: str):
-    q = question.lower()
-    now_vn = get_vn_now()
-    today_vn = now_vn.date()
+    q = copilot_extra.no_mark(question)
+    today = get_vn_now().date()
+    monday = today - timedelta(days=today.weekday())
+    first = today.replace(day=1)
 
-    if "hôm qua" in q or "hqua" in q:
-        start_date = today_vn - timedelta(days=1)
-        end_date = start_date
-        period_type = "day"
-    elif "hôm nay" in q or "hom nay" in q or "nay" in q:
-        start_date = today_vn
-        end_date = today_vn
-        period_type = "day"
-    elif "tuần này" in q or "tuan nay" in q:
-        start_date = today_vn - timedelta(days=today_vn.weekday())
-        end_date = today_vn
-        period_type = "day"
-    elif "tháng này" in q or "thang nay" in q:
-        start_date = today_vn.replace(day=1)
-        end_date = today_vn
-        period_type = "day"
-    elif "7 ngày" in q or "7 ngay" in q:
-        start_date = today_vn - timedelta(days=7)
-        end_date = today_vn
-        period_type = "day"
-    elif "30 ngày" in q or "30 ngay" in q:
-        start_date = today_vn - timedelta(days=30)
-        end_date = today_vn
-        period_type = "day"
+    days = re.search(r"(\d{1,3}) ngay", q)
+    if days and int(days.group(1)) > 0:
+        start_date, end_date = today - timedelta(days=int(days.group(1)) - 1), today
+    elif "hom qua" in q or "hqua" in q:
+        start_date = end_date = today - timedelta(days=1)
+    elif "tuan truoc" in q:
+        start_date, end_date = monday - timedelta(days=7), monday - timedelta(days=1)
+    elif "tuan nay" in q:
+        start_date, end_date = monday, today
+    elif "thang truoc" in q:
+        end_date = first - timedelta(days=1)
+        start_date = end_date.replace(day=1)
+    elif "thang nay" in q:
+        start_date, end_date = first, today
+    elif re.search(r"\bnay\b", q):
+        start_date = end_date = today
     else:
-        start_date = today_vn - timedelta(days=30)
-        end_date = today_vn
-        period_type = "day"
+        start_date, end_date = today - timedelta(days=29), today
 
-    return start_date, end_date, period_type
+    return start_date, end_date, "day"
 
 
 @router.post("/ask")
@@ -85,8 +76,11 @@ async def ask(payload: CopilotQuestion, _=Depends(verify_internal)):
     q_lower = q_str.lower()
 
     # (a) Rule-based filter for write verbs
+    q_check = q_lower
+    for phrase in copilot_extra.READ_PHRASES:
+        q_check = q_check.replace(phrase, " ")
     for verb in WRITE_VERBS:
-        if re.search(r'\b' + re.escape(verb) + r'\b', q_lower):
+        if re.search(r'\b' + re.escape(verb) + r'\b', q_check):
             return {
                 "answer": "Copilot chỉ hỗ trợ tra cứu thông tin và báo cáo (read-only). Không thực hiện các hành động ghi, sửa, xóa, hủy hoặc thanh toán.",
                 "data": [],
@@ -98,6 +92,26 @@ async def ask(payload: CopilotQuestion, _=Depends(verify_internal)):
                 "refused": True,
                 "reason": "write_action"
             }
+
+    # (a2) Câu hỏi bổ sung nhận diện bằng từ khóa
+    extra = copilot_extra.detect(q_str)
+    if extra:
+        start_date, end_date, _unused = parse_time_params(q_str)
+        try:
+            data, chart_type, answer, params = copilot_extra.run(extra, start_date, end_date)
+        except Exception as e:
+            raise HTTPException(500, f"Lỗi thực thi truy vấn Copilot: {str(e)}")
+        return {
+            "answer": answer,
+            "data": data,
+            "chartType": chart_type,
+            "function": extra,
+            "engine": "rules",
+            "intent": extra,
+            "params": params,
+            "refused": False,
+            "reason": None
+        }
 
     # (b) Intent classification
     model = get_model()
@@ -125,8 +139,9 @@ async def ask(payload: CopilotQuestion, _=Depends(verify_internal)):
     # (c) Parameter extraction & (d) Execute query function
     start_date, end_date, period_type = parse_time_params(q_str)
 
-    start_dt = datetime.combine(start_date, datetime.min.time())
-    end_dt = datetime.combine(end_date, datetime.max.time().replace(microsecond=0))
+    # Gắn múi giờ Việt Nam để các truy vấn không bị lệch 7 tiếng
+    start_dt = datetime.combine(start_date, datetime.min.time(), tzinfo=copilot_extra.VN)
+    end_dt = datetime.combine(end_date, datetime.max.time(), tzinfo=copilot_extra.VN)
 
     data = []
     function_name = pred_label
@@ -140,7 +155,7 @@ async def ask(payload: CopilotQuestion, _=Depends(verify_internal)):
 
     try:
         if pred_label == "revenue_by_period":
-            data = copilot_queries.revenue_by_period(start_dt, end_dt, period_type)
+            data = copilot_queries.revenue_by_period(str(start_date), str(end_date), period_type)
             chart_type = "bar"
             answer = copilot_answers.format_revenue_by_period(data, params)
 
@@ -167,13 +182,14 @@ async def ask(payload: CopilotQuestion, _=Depends(verify_internal)):
         elif pred_label == "orders_by_hour_dow":
             data = copilot_queries.orders_by_hour_dow(start_dt, end_dt)
             chart_type = "line"
-            answer = copilot_answers.format_orders_by_hour_dow(data, params)
+            answer = copilot_extra.format_peak(data, params)
 
         elif pred_label == "product_stock_lookup":
             query_str = q_str
-            for w in ["còn", "không", "giá", "tồn kho", "bán", "thế nào", "là gì", "kho", "hỏi"]:
-                query_str = query_str.replace(w, "")
-            query_str = query_str.strip()
+            for w in ["tồn kho", "giá bán", "bao nhiêu", "thế nào", "là gì", "sản phẩm",
+                      "còn", "không", "giá", "tồn", "bán", "kho", "hỏi", "của", "và", "tiền"]:
+                query_str = re.sub(rf"(?<!\w){w}(?!\w)", " ", query_str, flags=re.IGNORECASE)
+            query_str = " ".join(query_str.split()).strip(" ?.!,")
             if not query_str:
                 query_str = q_str
             params["query"] = query_str

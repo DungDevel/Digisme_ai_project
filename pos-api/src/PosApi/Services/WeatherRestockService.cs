@@ -16,6 +16,10 @@ public class WeatherInsightResponseDto
     public string Disclaimer { get; set; } = "ước lượng từ dữ liệu, không phải cảnh báo chính thức";
     public List<WeatherConditionDto> Conditions { get; set; } = new();
     public List<RestockRecommendationDto> Recommendations { get; set; } = new();
+    public StoreLocationDto? Location { get; set; }
+    public CurrentWeatherDto? Current { get; set; }
+    public List<DailyForecastDto> Forecast { get; set; } = new();
+    public List<RestockRecommendationDto> TopRestock { get; set; } = new();
 }
 
 public class WeatherConditionDto
@@ -77,6 +81,7 @@ public class WeatherRestockService : IWeatherRestockService
     private readonly ILogger<WeatherRestockService> _logger;
     private readonly IDemandForecastClient? _forecastClient;
     private readonly TimeProvider _timeProvider;
+    private readonly ICurrentWeatherService? _currentWeather;
 
     public WeatherRestockService(
         AppDbContext db,
@@ -84,7 +89,8 @@ public class WeatherRestockService : IWeatherRestockService
         IConfiguration config,
         ILogger<WeatherRestockService> logger,
         IDemandForecastClient? forecastClient = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ICurrentWeatherService? currentWeather = null)
     {
         _db = db;
         _weatherProvider = weatherProvider;
@@ -92,6 +98,7 @@ public class WeatherRestockService : IWeatherRestockService
         _logger = logger;
         _forecastClient = forecastClient;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _currentWeather = currentWeather;
     }
 
     private DateTime GetVnToday()
@@ -228,7 +235,8 @@ public class WeatherRestockService : IWeatherRestockService
             return new WeatherInsightResponseDto
             {
                 LocationMissing = true,
-                WeatherAvailable = false
+                WeatherAvailable = false,
+                TopRestock = await GetTopRestockAsync(new List<RestockRecommendationDto>())
             };
         }
 
@@ -236,13 +244,32 @@ public class WeatherRestockService : IWeatherRestockService
         double lon = setting.Longitude.Value;
         string sourceName = _config["Weather:Provider"] ?? "OpenMeteo";
 
+        var location = new StoreLocationDto
+        {
+            Address = setting.Address,
+            Province = setting.Province,
+            Latitude = lat,
+            Longitude = lon
+        };
+
+        // Thời tiết hiện tại chỉ lấy khi dùng dữ liệu thật (không lấy ở chế độ Mock)
+        LiveWeather? live = null;
+        if (_currentWeather != null && sourceName.Equals("OpenMeteo", StringComparison.OrdinalIgnoreCase))
+        {
+            live = await _currentWeather.GetAsync(lat, lon, days);
+        }
+
         var (forecasts, isStale) = await GetOrFetchForecastsAsync(lat, lon, days, sourceName);
         if (forecasts.Count == 0)
         {
             return new WeatherInsightResponseDto
             {
                 LocationMissing = false,
-                WeatherAvailable = false
+                WeatherAvailable = false,
+                Location = location,
+                Current = live?.Current,
+                Forecast = live?.Forecast ?? new(),
+                TopRestock = await GetTopRestockAsync(new List<RestockRecommendationDto>())
             };
         }
 
@@ -409,8 +436,85 @@ public class WeatherRestockService : IWeatherRestockService
             IsStale = isStale,
             Source = sourceName,
             Conditions = conditionDtos,
-            Recommendations = recommendations
+            Recommendations = recommendations,
+            Location = location,
+            Current = live?.Current,
+            Forecast = live?.Forecast ?? forecasts.Select(f => new DailyForecastDto
+            {
+                Date = f.Date.ToString("yyyy-MM-dd"),
+                TempMin = f.TempMin,
+                TempMax = f.TempMax,
+                RainMm = f.PrecipSum
+            }).ToList(),
+            TopRestock = await GetTopRestockAsync(recommendations)
         };
+    }
+
+    // Luôn trả về tối đa 10 mặt hàng: ưu tiên theo thời tiết, sau đó theo mức độ sắp hết
+    private async Task<List<RestockRecommendationDto>> GetTopRestockAsync(
+        List<RestockRecommendationDto> weatherRecommendations)
+    {
+        const int salesDays = 28;   // số ngày dùng để tính sức bán
+        const int coverDays = 14;   // nhập đủ bán trong bao nhiêu ngày
+        const int maxItems = 10;
+
+        var result = weatherRecommendations
+            .Where(r => r.SuggestedQty > 0)
+            .OrderByDescending(r => r.SuggestedQty)
+            .Take(maxItems)
+            .ToList();
+        if (result.Count >= maxItems) return result;
+
+        var sold = _db.OrderItems.Where(i => !i.Cancelled &&
+            (i.Order.Status == OrderStatus.Completed || i.Order.Status == OrderStatus.PartiallyReturned));
+
+        // Nếu dữ liệu cũ (demo), tính lùi từ đơn hàng mới nhất
+        var latest = await sold.MaxAsync(i => (DateTime?)i.Order.CreatedAt) ?? DateTime.UtcNow;
+        var from = latest.AddDays(-salesDays);
+
+        var sales = await sold
+            .Where(i => i.Order.CreatedAt >= from)
+            .GroupBy(i => i.ProductId)
+            .Select(g => new { ProductId = g.Key, Qty = g.Sum(i => i.Qty) })
+            .ToDictionaryAsync(x => x.ProductId, x => x.Qty);
+
+        var taken = result.Select(r => r.ProductId).ToHashSet();
+        var products = await _db.Products.AsNoTracking()
+            .Include(p => p.Category)
+            .Where(p => p.IsActive)
+            .ToListAsync();
+
+        var fill = products
+            .Where(p => !taken.Contains(p.Id))
+            .Select(p =>
+            {
+                decimal stock = Math.Max(0m, p.CurrentStock);
+                decimal avg = sales.GetValueOrDefault(p.Id, 0m) / salesDays;
+                decimal? daysLeft = avg > 0 ? stock / avg : null;
+                decimal qty = Math.Max(0m, Math.Ceiling(avg * coverDays + p.MinStock - stock));
+                return new { Product = p, Stock = stock, Avg = avg, DaysLeft = daysLeft, Qty = qty };
+            })
+            .Where(x => x.Avg > 0 || x.Qty > 0)
+            .OrderByDescending(x => x.Qty > 0)
+            .ThenBy(x => x.DaysLeft ?? decimal.MaxValue)
+            .ThenByDescending(x => x.Avg)
+            .Take(maxItems - result.Count)
+            .Select(x => new RestockRecommendationDto
+            {
+                ProductId = x.Product.Id,
+                Name = x.Product.Name,
+                CategoryName = x.Product.Category?.Name ?? "Khác",
+                Coefficient = 1.0m,
+                CurrentStock = x.Stock,
+                SuggestedQty = x.Qty,
+                Reason = (x.DaysLeft.HasValue
+                        ? $"Bán trung bình {x.Avg:0.#}/ngày, còn đủ khoảng {x.DaysLeft.Value:0.#} ngày"
+                        : $"Tồn kho dưới mức tối thiểu ({x.Product.MinStock:0.#})")
+                    + (x.Qty > 0 ? "" : ". Chưa cần nhập, nên theo dõi")
+            });
+
+        result.AddRange(fill);
+        return result;
     }
 
     public async Task<ProductWeatherHintResponseDto?> GetProductWeatherHintAsync(int productId, int days)

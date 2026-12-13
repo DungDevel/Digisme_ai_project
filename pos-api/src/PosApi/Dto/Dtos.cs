@@ -53,7 +53,9 @@ public record ProductLookupResponse(
 
 public record PagedProductResponse(int Page, int PageSize, int Total, int TotalPages, List<ProductBrief> Items);
 public record ProductBrief(int Id, string Name, string Barcode, string CategoryName, decimal RetailPrice, decimal Stock, string BaseUnit, string? ImageUrl);
-
+public record ProductDetailResponse(int Id, string Name, string Barcode, int CategoryId, string CategoryName,
+    decimal CostPrice, decimal RetailPrice, decimal WholesalePrice, decimal MemberPrice,
+    decimal Stock, decimal MinStock, string BaseUnit, bool IsWeighed, string? ImageUrl, bool IsActive);
 // ── Orders (Sprint 1) ──
 public record OrderSurchargeRequest(int SurchargeId, decimal? OverrideValue);
 public record OrderItemRequest(int ProductId, int? UnitId, decimal Qty, decimal? UnitPrice);

@@ -14,6 +14,7 @@ public interface IProductService
     Task UpdateAsync(int id, ProductUpdateRequest req, int userId, IFormFile? imageFile);
     Task<string> UpdateImageAsync(int id, IFormFile file, int userId);
     Task DeleteAsync(int id, int userId);
+    Task<ProductDetailResponse?> GetByIdAsync(int id);
 }
 
 public class ProductService : IProductService
@@ -48,6 +49,27 @@ public class ProductService : IProductService
             p.RetailPrice, p.WholesalePrice, p.MemberPrice,
             p.CurrentStock, baseUnit?.Unit?.Name ?? "cái",
             p.CurrentStock <= p.MinStock, p.IsWeighed, p.ImageUrl);
+    }
+
+    public async Task<ProductDetailResponse?> GetByIdAsync(int id)
+    {
+        var p = await _db.Products
+            .Include(x => x.Category)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id);
+
+        if (p == null) return null;
+
+        var baseUnit = await _db.ProductUnits
+            .AsNoTracking()
+            .Include(x => x.Unit)
+            .FirstOrDefaultAsync(x => x.ProductId == p.Id && x.IsBase);
+
+        return new ProductDetailResponse(
+            p.Id, p.Name, p.Barcode, p.CategoryId, p.Category.Name,
+            p.CostPrice, p.RetailPrice, p.WholesalePrice, p.MemberPrice,
+            p.CurrentStock, p.MinStock, baseUnit?.Unit?.Name ?? "cái",
+            p.IsWeighed, p.ImageUrl, p.IsActive);
     }
 
     public async Task<PagedProductResponse> SearchAsync(string? q, int? categoryId, int page, int pageSize)

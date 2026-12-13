@@ -93,4 +93,17 @@ public class ProductsController : ControllerBase
         await _productService.DeleteAsync(id, UserId);
         return NoContent();
     }
+    
+    [HttpGet("{id:int}")]
+    [Authorize(Roles = "Manager,Accountant,Owner")]
+    [ProducesResponseType(typeof(ProductDetailResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetById(int id)
+    {
+        var product = await _productService.GetByIdAsync(id);
+        if (product == null)
+            return NotFound(new { error = $"Không tìm thấy sản phẩm #{id}" });
+        return Ok(product);
+    }
 }
+

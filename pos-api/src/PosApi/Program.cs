@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -196,6 +196,7 @@ builder.Services.AddSwaggerGen(o =>
     });
 });
 
+builder.Services.AddSingleton<PosApi.Services.ICurrentWeatherService, PosApi.Services.CurrentWeatherService>();
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
@@ -235,3 +236,4 @@ using (var scope = app.Services.CreateScope())
 app.Run();
 
 public partial class Program { }
+

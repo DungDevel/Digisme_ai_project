@@ -38,12 +38,13 @@ def revenue_by_period(start_date: Union[str, datetime], end_date: Union[str, dat
         SELECT
             TO_CHAR(date_trunc(%s, ("CreatedAt" AT TIME ZONE 'Asia/Ho_Chi_Minh')), 'YYYY-MM-DD') AS period,
             COUNT("Id") AS total_orders,
-            COALESCE(SUM("Total"), 0) AS total_revenue,
+            COALESCE(SUM("Total" - COALESCE((
+                SELECT SUM(r."TotalReturned") FROM "Returns" r WHERE r."OrderId" = "Orders"."Id"), 0)), 0) AS total_revenue,
             COALESCE(SUM("Subtotal"), 0) AS subtotal,
             COALESCE(SUM("Discount"), 0) AS discount,
             COALESCE(SUM("Vat"), 0) AS vat
         FROM "Orders"
-        WHERE "Status" = 1 AND "CreatedAt" >= %s AND "CreatedAt" < %s
+        WHERE "Status" IN (1, 4) AND "CreatedAt" >= %s AND "CreatedAt" < %s
         GROUP BY 1
         ORDER BY 1;
     """
@@ -67,7 +68,7 @@ def top_products(start_date: datetime, end_date: datetime, limit: int = 10, orde
         FROM "OrderItems" oi
         JOIN "Orders" o ON oi."OrderId" = o."Id"
         JOIN "Products" p ON oi."ProductId" = p."Id"
-        WHERE o."Status" = 1 AND o."CreatedAt" >= %s AND o."CreatedAt" <= %s AND NOT oi."Cancelled"
+        WHERE o."Status" IN (1, 4) AND o."CreatedAt" >= %s AND o."CreatedAt" <= %s AND NOT oi."Cancelled"
         GROUP BY p."Id", p."Name", p."Barcode"
         ORDER BY {order_clause}
         LIMIT %s;
@@ -92,7 +93,7 @@ def category_revenue_margin(start_date: datetime, end_date: datetime) -> List[Di
         JOIN "Orders" o ON oi."OrderId" = o."Id"
         JOIN "Products" p ON oi."ProductId" = p."Id"
         JOIN "Categories" c ON p."CategoryId" = c."Id"
-        WHERE o."Status" = 1 AND o."CreatedAt" >= %s AND o."CreatedAt" <= %s AND NOT oi."Cancelled"
+        WHERE o."Status" IN (1, 4) AND o."CreatedAt" >= %s AND o."CreatedAt" <= %s AND NOT oi."Cancelled"
         GROUP BY c."Id", c."Name"
         ORDER BY revenue DESC;
     """
@@ -151,7 +152,7 @@ def orders_by_hour_dow(start_date: datetime, end_date: datetime) -> List[Dict[st
             COUNT("Id") AS order_count,
             COALESCE(SUM("Total"), 0) AS total_revenue
         FROM "Orders"
-        WHERE "Status" = 1 AND "CreatedAt" >= %s AND "CreatedAt" <= %s
+        WHERE "Status" IN (1, 4) AND "CreatedAt" >= %s AND "CreatedAt" <= %s
         GROUP BY 1, 2
         ORDER BY 1, 2;
     """
@@ -189,7 +190,7 @@ def restock_suggestion() -> List[Dict[str, Any]]:
                 COALESCE(SUM(oi."Qty" - oi."ReturnedQty"), 0) AS qty_14d
             FROM "OrderItems" oi
             JOIN "Orders" o ON oi."OrderId" = o."Id"
-            WHERE o."Status" = 1
+            WHERE o."Status" IN (1, 4)
               AND o."CreatedAt" >= (CURRENT_TIMESTAMP - INTERVAL '14 days')
               AND NOT oi."Cancelled"
             GROUP BY oi."ProductId"

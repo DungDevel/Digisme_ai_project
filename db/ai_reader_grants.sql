@@ -1,6 +1,7 @@
 -- Danh sách bảng whitelist dựa trên các function Copilot dự kiến, chạy bằng ai_reader.
 -- Thêm Returns và ReturnItems vì các hàm tính doanh thu thuần và top sản phẩm cần trừ đi hàng trả lại.
--- Không cấp Debts hay bảng khách hàng.
+-- Khách hàng, công nợ khách, người dùng, ca, phiếu thu chi: chỉ cấp từng cột cần dùng.
+-- Không cấp số điện thoại, địa chỉ, email, mật khẩu.
 
 BEGIN;
 
@@ -33,5 +34,12 @@ BEGIN
         EXECUTE format('GRANT SELECT ON TABLE public.%I TO ai_reader;', tbl);
     END LOOP;
 END $$;
+
+-- 4. Cấp theo cột
+GRANT SELECT ("Id", "Name", "IsVip", "IsActive", "CreatedAt") ON public."Customers" TO ai_reader;
+GRANT SELECT ("Id", "CustomerId", "Amount", "PaidAmount", "Status", "CreatedAt") ON public."Debts" TO ai_reader;
+GRANT SELECT ("Id", "FullName", "Role", "IsActive") ON public."Users" TO ai_reader;
+GRANT SELECT ("Id", "UserId", "StartedAt", "EndedAt", "Status", "OpeningCash") ON public."Shifts" TO ai_reader;
+GRANT SELECT ("Id", "Type", "Amount", "Status", "CreatedAt") ON public."CashVouchers" TO ai_reader;
 
 COMMIT;

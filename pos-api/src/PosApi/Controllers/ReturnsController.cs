@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PosApi.Domain;
 using PosApi.Dto;
@@ -14,7 +14,7 @@ namespace PosApi.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/v1/returns")]
-[Authorize(Policy = "ManagerOrAccountant")]
+[Authorize(Policy = "AllRoles")]
 public class ReturnsController : ControllerBase
 {
     private readonly IReturnService _returns;
@@ -25,7 +25,7 @@ public class ReturnsController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Policy = "ManagerOnly")]
+    [Authorize(Policy = "AnyRole")]
     public async Task<IActionResult> Create([FromBody] ReturnRequest req)
     {
         // Lấy UserId từ Token
@@ -55,6 +55,7 @@ public class ReturnsController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Policy = "ManagerOrAccountant")]
     public async Task<IActionResult> List([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
         var result = await _returns.ListReturnsAsync(page, pageSize);
@@ -62,6 +63,7 @@ public class ReturnsController : ControllerBase
     }
 
     [HttpGet("{id:int}")]
+    [Authorize(Policy = "ManagerOrAccountant")]
     public async Task<IActionResult> Get(int id)
     {
         try
